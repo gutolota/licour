@@ -190,3 +190,5 @@
 "Game shortcut is no longer in Applications → Licour Games." = "O atalho do jogo não está mais em Aplicativos → Licour Games.";
 "This game is no longer installed in the shortcut’s bottle." = "Este jogo não está mais instalado na bottle do atalho.";
 "Invalid Licour game shortcut URL." = "URL de atalho do Licour inválida.";
+"Compensate interface scaling (192 DPI)" = "Compensar escala da interface (192 DPI)";
+"Exit Steam and close all games and Wine apps before reopening to apply display changes. DPI affects the whole bottle and may not fix overlay scaling." = "Encerre a Steam e feche todos os jogos e apps do Wine antes de reabrir para aplicar as mudanças de tela. O DPI afeta toda a bottle e pode não corrigir a escala da sobreposição.";

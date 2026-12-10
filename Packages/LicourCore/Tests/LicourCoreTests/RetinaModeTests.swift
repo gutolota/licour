@@ -19,13 +19,16 @@ struct RetinaModeTests {
         let json = #"{"windowsVersion":"win10","graphicsBackend":"dxmt","syncMode":"msync","metalHUDEnabled":false,"environmentVariables":{},"dllOverrides":{}}"#
         let config = try JSONDecoder().decode(BottleConfiguration.self, from: Data(json.utf8))
         #expect(config.retinaMode == false)
+        #expect(config.retinaDPICompensation == false)
     }
 
     @Test func roundTripKeepsRetinaMode() throws {
         var config = BottleConfiguration()
         config.retinaMode = true
+        config.retinaDPICompensation = true
         let back = try JSONDecoder().decode(BottleConfiguration.self, from: JSONEncoder().encode(config))
         #expect(back.retinaMode)
+        #expect(back.retinaDPICompensation)
     }
 
     @Test func steamRecipeEnablesRetinaByDefault() throws {

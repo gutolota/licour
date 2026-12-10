@@ -205,10 +205,15 @@ struct BottlesView: View {
                         Toggle("Metal HUD", isOn: configBinding(for: bottle, \.metalHUDEnabled))
                         Toggle("Retina (full resolution)", isOn: configBinding(for: bottle, \.retinaMode))
                             .help("Games see the display's real pixels instead of half resolution. Restart Steam after changing.")
+                        Toggle("Compensate interface scaling (192 DPI)", isOn: configBinding(for: bottle, \.retinaDPICompensation))
+                            .disabled(!bottle.configuration.retinaMode)
                         Toggle("Isolate Steam Overlay by default", isOn: steamOptionBinding(for: bottle, \.disableOverlayByDefault, default: false))
                         Toggle("Disable CEF GPU (Steam)", isOn: steamOptionBinding(for: bottle, \.disableCEFGPUAcceleration, default: true))
                     }
                     .toggleStyle(.checkbox)
+                    Text("Exit Steam and close all games and Wine apps before reopening to apply display changes. DPI affects the whole bottle and may not fix overlay scaling.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
 
                     Divider()
 

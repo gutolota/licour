@@ -80,6 +80,7 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
     public var steamOptions: SteamBottleOptions?
     /// Wine Mac driver Retina mode (full native resolution).
     public var retinaMode: Bool
+    public var retinaDPICompensation: Bool
 
     public init(
         windowsVersion: WindowsVersion = .win10,
@@ -90,9 +91,11 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
         environmentVariables: [String: String] = [:],
         dllOverrides: [String: DLLOverrideMode] = [:],
         steamOptions: SteamBottleOptions? = nil,
-        retinaMode: Bool = false
+        retinaMode: Bool = false,
+        retinaDPICompensation: Bool = false
     ) {
         self.retinaMode = retinaMode
+        self.retinaDPICompensation = retinaDPICompensation
         self.windowsVersion = windowsVersion
         self.engineID = engineID
         self.graphicsBackend = graphicsBackend
@@ -105,7 +108,7 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case windowsVersion, engineID, graphicsBackend, syncMode, metalHUDEnabled,
-             environmentVariables, dllOverrides, steamOptions, retinaMode
+             environmentVariables, dllOverrides, steamOptions, retinaMode, retinaDPICompensation
     }
 
     public init(from decoder: Decoder) throws {
@@ -119,6 +122,7 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
         dllOverrides = try c.decodeIfPresent([String: DLLOverrideMode].self, forKey: .dllOverrides) ?? [:]
         steamOptions = try c.decodeIfPresent(SteamBottleOptions.self, forKey: .steamOptions)
         retinaMode = try c.decodeIfPresent(Bool.self, forKey: .retinaMode) ?? false
+        retinaDPICompensation = try c.decodeIfPresent(Bool.self, forKey: .retinaDPICompensation) ?? false
     }
 
     /// Computes final Wine launch environment variables, optionally applying a game recipe on top.
