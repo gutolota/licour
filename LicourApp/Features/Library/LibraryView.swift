@@ -218,6 +218,18 @@ struct LibraryView: View {
                                     }
                                 }
                                 Divider()
+                                if appState.hasAppShortcut(game) {
+                                    Button("Remove App Shortcut", role: .destructive) {
+                                        Task { await appState.changeAppShortcut(game, remove: true) }
+                                    }
+                                    .disabled(appState.pendingAppShortcuts.contains(game.id))
+                                } else {
+                                    Button("Add App Shortcut to Applications") {
+                                        Task { await appState.changeAppShortcut(game, remove: false) }
+                                    }
+                                    .disabled(appState.pendingAppShortcuts.contains(game.id))
+                                }
+                                Divider()
                                 Button("Uninstall in Steam…", role: .destructive) {
                                     Task { await appState.uninstallGame(game) }
                                 }

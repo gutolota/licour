@@ -183,3 +183,10 @@
 
 "Retina (full resolution)" = "Retina (resolução total)";
 "Games see the display's real pixels instead of half resolution. Restart Steam after changing." = "Os jogos usam os pixels reais da tela em vez de metade da resolução. Reinicie a Steam após mudar.";
+
+"Add App Shortcut to Applications" = "Adicionar atalho aos Aplicativos";
+"Remove App Shortcut" = "Remover atalho do aplicativo";
+"Game shortcut available in Applications → Licour Games." = "Atalho do jogo disponível em Aplicativos → Licour Games.";
+"Game shortcut is no longer in Applications → Licour Games." = "O atalho do jogo não está mais em Aplicativos → Licour Games.";
+"This game is no longer installed in the shortcut’s bottle." = "Este jogo não está mais instalado na bottle do atalho.";
+"Invalid Licour game shortcut URL." = "URL de atalho do Licour inválida.";

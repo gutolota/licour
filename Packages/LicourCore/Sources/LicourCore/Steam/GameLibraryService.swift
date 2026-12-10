@@ -52,6 +52,17 @@ public struct GameLibraryService: Sendable {
 
     public init() {}
 
+    /// Resolve against current manifests in just the requested bottle, never a UI snapshot or another bottle.
+    public func resolveShortcut(
+        _ play: LicourURL.Play, bottleManager: BottleManager, recipeStore: RecipeStore? = nil
+    ) async throws -> InstalledGame? {
+        let statuses = try await bottleManager.listBottleStatuses()
+        guard let status = statuses.first(where: { $0.bottle.id == play.bottleID && $0.isAccessibleOnDisk }) else {
+            return nil
+        }
+        return try scanGames(in: status.bottle, recipeStore: recipeStore).first { $0.manifest.appID == play.appID }
+    }
+
     /// Scans all accessible bottles managed by `bottleManager` and returns discovered games sorted by name.
     public func scanAllGames(
         bottleManager: BottleManager,

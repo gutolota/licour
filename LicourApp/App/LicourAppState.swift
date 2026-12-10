@@ -55,6 +55,8 @@ public final class LicourAppState {
     public var manualSteamURLText: String = ""
     public var isProvisioningSteam: Bool = false
     public var steamProvisioningStatus: String?
+    public private(set) var pendingAppShortcuts: Set<String> = []
+    @ObservationIgnored private var incomingURLRouter = IncomingURLRouter()
 
     // Bottles creation & inspector state
     public var newBottleName: String = ""
@@ -393,10 +395,66 @@ public final class LicourAppState {
             return
         }
         manualSteamURLText = ""
-        handleIncomingURL(url)
+        dispatchIncomingSteamURL(url)
     }
 
     public func handleIncomingURL(_ url: URL) {
+        switch incomingURLRouter.receive(url) {
+        case .play(let play):
+            Task {
+                defer { incomingURLRouter.finished(play) }
+                do {
+                    guard let game = try await gameLibraryService.resolveShortcut(
+                        play, bottleManager: bottleManager, recipeStore: currentRecipeStore()
+                    ) else {
+                        lastError = String(localized: "This game is no longer installed in the shortcut’s bottle.")
+                        return
+                    }
+                    selectedSection = .library
+                    await launchInstalledGame(game)
+                } catch {
+                    lastError = error.localizedDescription.forDisplay
+                }
+            }
+        case .steam(let steamURL): dispatchIncomingSteamURL(steamURL)
+        case .invalidShortcut: lastError = String(localized: "Invalid Licour game shortcut URL.")
+        case .duplicate, .ignored: break
+        }
+    }
+
+    public func hasAppShortcut(_ game: InstalledGame) -> Bool {
+        GameLauncherBuilder().existing(bottleID: game.bottleID, appID: game.manifest.appID) != nil
+    }
+
+    public func changeAppShortcut(_ game: InstalledGame, remove: Bool) async {
+        guard pendingAppShortcuts.insert(game.id).inserted else { return }
+        defer { pendingAppShortcuts.remove(game.id) }
+        let cache = paths.cacheDirectory.appendingPathComponent("Artwork/\(game.manifest.appID)", isDirectory: true)
+        let artwork = ["library_600x900.jpg", "header.jpg"].map { cache.appendingPathComponent($0) }
+        let fallbackIcon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+        do {
+            let item: URL? = try await Task.detached {
+                let builder = GameLauncherBuilder()
+                if remove {
+                    _ = try builder.remove(bottleID: game.bottleID, appID: game.manifest.appID)
+                    return nil
+                }
+                return try builder.build(name: game.manifest.name, bottleID: game.bottleID,
+                    appID: game.manifest.appID, artwork: artwork, fallbackIcon: fallbackIcon)
+            }.value
+            lastError = nil
+            if let item {
+                NSWorkspace.shared.activateFileViewerSelecting([item])
+                statusMessage = String(localized: "Game shortcut available in Applications → Licour Games.")
+            } else {
+                statusMessage = String(localized: "Game shortcut is no longer in Applications → Licour Games.")
+            }
+        } catch {
+            lastError = error.localizedDescription.forDisplay
+        }
+    }
+
+    private func dispatchIncomingSteamURL(_ url: URL) {
         Task {
             do {
                 let result = try await steamService.dispatchSteamURL(url, recipeStore: currentRecipeStore())

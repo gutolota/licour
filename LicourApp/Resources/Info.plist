@@ -37,6 +37,16 @@
 				<string>steam</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>dev.licour.game-shortcut</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>licour</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>

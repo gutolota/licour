@@ -3,7 +3,8 @@ import SwiftUI
 
 @MainActor
 final class LicourAppDelegate: NSObject, NSApplicationDelegate {
-    var onOpenURLs: (([URL]) -> Void)?
+    // The delegate owns the state so the first Apple event does not depend on a window appearing.
+    lazy var appState = LicourAppState()
     var didHandleStartupLaunch = false
     private var snapshotWindow: NSWindow?
 
@@ -19,7 +20,7 @@ final class LicourAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        onOpenURLs?(urls)
+        for url in urls { appState.handleIncomingURL(url) }
     }
 
     private func exportSnapshots(to outputDir: URL) async {
@@ -111,22 +112,12 @@ final class LicourAppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct LicourApp: App {
     @NSApplicationDelegateAdaptor(LicourAppDelegate.self) private var appDelegate
-    private let appState = LicourAppState()
+    private var appState: LicourAppState { appDelegate.appState }
 
     var body: some Scene {
         WindowGroup("Licour") {
             ContentView(appState: appState)
                 .frame(minWidth: 980, minHeight: 640)
-                .onAppear {
-                    appDelegate.onOpenURLs = { urls in
-                        for url in urls {
-                            appState.handleIncomingURL(url)
-                        }
-                    }
-                }
-                .onOpenURL { url in
-                    appState.handleIncomingURL(url)
-                }
                 .task {
                     let args = CommandLine.arguments
                     guard !appDelegate.didHandleStartupLaunch,

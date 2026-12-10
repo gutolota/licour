@@ -136,6 +136,13 @@ struct SteamIntegrationTests {
         #expect(repoGame.appliedRecipe?.id == "steam-3241660-repo")
         #expect(!repoGame.isSteamOverlayDisabled)
 
+        // Resolve shortcut requests from persisted bottles, independent of a populated UI library.
+        let coldManager = BottleManager(paths: paths)
+        let play = LicourURL.Play(bottleID: provisionedBottle.id, appID: 3241660)
+        let decoy = LicourURL.Play(bottleID: decoyBottle.id, appID: 3241660)
+        #expect(try await libraryService.resolveShortcut(play, bottleManager: coldManager, recipeStore: recipeStore) == repoGame)
+        #expect(try await libraryService.resolveShortcut(decoy, bottleManager: coldManager, recipeStore: recipeStore) == nil)
+
         let resolvedExe = try #require(libraryService.resolvePrimaryExecutable(for: repoGame))
         #expect(resolvedExe.lastPathComponent == "REPO.exe")
 

@@ -66,6 +66,7 @@ Licour does not ship any third-party binaries. Engines and layers are downloaded
   - Game scanner that reads Steam's library files.
   - Launch games directly or through Steam.
   - Handle `steam://` URLs (`rungameid`, `joinlobby`, `connect`) natively from macOS.
+  - Opt in per game via **Library → Options → Add App Shortcut to Applications**. Shortcuts live in `~/Applications/Licour Games/` and open the game in its original bottle. Remove them from the same menu or in Finder; removing a shortcut does not uninstall the game. Steam uninstall does not remove the shortcut.
 - **Process supervisor.** Builds a correct runtime environment (`DYLD_FALLBACK_LIBRARY_PATH`, `WINEDLLPATH`, sync mode, engine-specific flags), captures per-process logs and stops only the processes it started.
 - **System doctor.** Checks the CPU architecture, macOS version, Rosetta 2, the toolchain and installed engines.
 
