@@ -305,6 +305,7 @@ public final class LicourAppState {
                 }
             )
             selectedBottleID = created.id
+            selectedSection = .library
             statusMessage = String(localized: "Bottle '\(created.name)' provisioned successfully.")
             lastError = nil
             await refreshRuntimeState()

@@ -195,6 +195,8 @@ struct BottlesView: View {
 
                     HStack(spacing: 20) {
                         Toggle("Metal HUD", isOn: configBinding(for: bottle, \.metalHUDEnabled))
+                        Toggle("Retina (full resolution)", isOn: configBinding(for: bottle, \.retinaMode))
+                            .help("Games see the display's real pixels instead of half resolution. Restart Steam after changing.")
                         Toggle("Isolate Steam Overlay by default", isOn: steamOptionBinding(for: bottle, \.disableOverlayByDefault, default: false))
                         Toggle("Disable CEF GPU (Steam)", isOn: steamOptionBinding(for: bottle, \.disableCEFGPUAcceleration, default: true))
                     }

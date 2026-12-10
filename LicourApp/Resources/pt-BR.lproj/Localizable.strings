@@ -166,3 +166,6 @@
 "Pink" = "Rosa";
 "Green" = "Verde";
 "Amber" = "Âmbar";
+
+"Retina (full resolution)" = "Retina (resolução total)";
+"Games see the display's real pixels instead of half resolution. Restart Steam after changing." = "Os jogos usam os pixels reais da tela em vez de metade da resolução. Reinicie a Steam após mudar.";

@@ -9,6 +9,7 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 20) {
                 headerSection
                 quickToolsBar
+                steamSection
                 installedGamesSection
                 gameRecipesSection
                 bottleRecipesSection
@@ -83,6 +84,35 @@ struct LibraryView: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(appState.manualSteamURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var steamSection: some View {
+        let steamBottles = appState.bottleStatuses
+            .map(\.bottle)
+            .filter { appState.steamService.isSteamInstalled(in: $0) }
+        if !steamBottles.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Steam").font(.headline)
+                ForEach(steamBottles, id: \.id) { bottle in
+                    GroupBox {
+                        HStack(spacing: 14) {
+                            Image(systemName: "gamecontroller.fill").font(.title2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Steam").font(.headline)
+                                Text(bottle.name).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Open Steam") {
+                                Task { await appState.launchSteamClient(for: bottle) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(6)
+                    }
                 }
             }
         }
