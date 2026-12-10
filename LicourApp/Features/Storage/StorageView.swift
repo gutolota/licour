@@ -24,6 +24,9 @@ struct StorageView: View {
                         VStack(alignment: .leading) {
                             Text(cache == .installers ? String(localized: "Downloaded installers") : String(localized: "Game artwork cache"))
                             Text(cleanup.directory(for: cache).path).font(.caption).foregroundStyle(.secondary)
+                            if let error = appState.cacheScanErrors[cache] {
+                                Text(error).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         Spacer()
                         sizeLabel(appState.cacheSizes[cache])
@@ -62,12 +65,16 @@ struct StorageView: View {
                 appState.lastError = error.localizedDescription.forDisplay
             }
         }
-        (appState.bottleSizes, appState.cacheSizes) = await Task.detached(priority: .utility) {
+        (appState.bottleSizes, appState.cacheSizes, appState.cacheScanErrors) = await Task.detached(priority: .utility) {
             var bottleSizes: [UUID: Int64] = [:]
             var cacheSizes: [CleanupCache: Int64] = [:]
+            var cacheErrors: [CleanupCache: String] = [:]
             for bottle in bottles { bottleSizes[bottle.id] = try? CleanupService.size(of: bottle.path) }
-            for cache in CleanupCache.allCases { cacheSizes[cache] = try? cleanup.bytes(in: cache) }
-            return (bottleSizes, cacheSizes)
+            for cache in CleanupCache.allCases {
+                do { cacheSizes[cache] = try cleanup.bytes(in: cache) }
+                catch { cacheErrors[cache] = error.localizedDescription.forDisplay }
+            }
+            return (bottleSizes, cacheSizes, cacheErrors)
         }.value
     }
 }

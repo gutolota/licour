@@ -71,6 +71,7 @@ public final class LicourAppState {
     // Storage state
     var bottleSizes: [UUID: Int64] = [:]
     var cacheSizes: [CleanupCache: Int64] = [:]
+    var cacheScanErrors: [CleanupCache: String] = [:]
     var isScanningStorage = false
 
     // Engines state
@@ -429,8 +430,9 @@ public final class LicourAppState {
     public func changeAppShortcut(_ game: InstalledGame, remove: Bool) async {
         guard pendingAppShortcuts.insert(game.id).inserted else { return }
         defer { pendingAppShortcuts.remove(game.id) }
-        let cache = paths.cacheDirectory.appendingPathComponent("Artwork/\(game.manifest.appID)", isDirectory: true)
-        let artwork = ["library_600x900.jpg", "header.jpg"].map { cache.appendingPathComponent($0) }
+        let artworkService = GameArtworkService(paths: paths)
+        let steamDirectory = bottleStatuses.first { $0.bottle.id == game.bottleID }
+            .map { steamService.steamExecutableURL(in: $0.bottle).deletingLastPathComponent() }
         let fallbackIcon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
         do {
             let item: URL? = try await Task.detached {
@@ -439,6 +441,7 @@ public final class LicourAppState {
                     _ = try builder.remove(bottleID: game.bottleID, appID: game.manifest.appID)
                     return nil
                 }
+                let artwork = await artworkService.shortcutArtwork(appID: game.manifest.appID, steamDirectory: steamDirectory)
                 return try builder.build(name: game.manifest.name, bottleID: game.bottleID,
                     appID: game.manifest.appID, artwork: artwork, fallbackIcon: fallbackIcon)
             }.value

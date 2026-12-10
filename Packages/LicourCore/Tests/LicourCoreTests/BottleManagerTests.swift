@@ -66,6 +66,80 @@ struct BottleManagerTests {
         #expect(try await reloaded.listBottles().count == 1)
     }
 
+    @Test func rejectsCustomBottleOverlappingCacheBeforeCreatingFiles() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = LicourPaths(baseDirectory: root.appendingPathComponent("Licour"))
+        let manager = BottleManager(paths: paths)
+        for target in [root, paths.cacheDirectory, paths.cacheDirectory.appendingPathComponent("Installers/New")] {
+            await #expect(throws: CleanupError.self) {
+                try await manager.createBottle(name: UUID().uuidString, customDirectory: target)
+            }
+            #expect(!FileManager.default.fileExists(atPath: target.appendingPathComponent(BottleManager.metadataFilename).path))
+        }
+    }
+
+    @Test func refusesTrashOfAncestorSpelledWithAnotherCase() async throws {
+        let temp = NSTemporaryDirectory()
+        let root = URL(fileURLWithPath: temp.hasPrefix("/var/") ? "/private" + temp : temp)
+            .appendingPathComponent(UUID().uuidString)
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: root) }
+        let paths = LicourPaths(baseDirectory: root.appendingPathComponent("data"))
+        let manager = BottleManager(paths: paths, trash: { _ in Issue.record("Trash would move another bottle") })
+        let parent = try await manager.createBottle(name: "Parent", customDirectory: root.appendingPathComponent("Parent"))
+        let caseAlias = root.appendingPathComponent("pARENT")
+        guard fm.fileExists(atPath: caseAlias.path) else { return } // Case-sensitive volume.
+        let child = try await manager.createBottle(name: "Child", customDirectory: caseAlias.appendingPathComponent("Child"))
+        await #expect(throws: CleanupError.self) {
+            try await manager.trashBottle(id: parent.id, expectedPath: parent.path)
+        }
+        #expect(try await manager.listBottles().count == 2)
+        #expect(fm.fileExists(atPath: child.driveCURL.path))
+    }
+
+    @Test func refusesTrashOfDirectoryContainingAnotherBottlesSymlink() async throws {
+        let temp = NSTemporaryDirectory()
+        let root = URL(fileURLWithPath: temp.hasPrefix("/var/") ? "/private" + temp : temp)
+            .appendingPathComponent(UUID().uuidString)
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: root) }
+        let paths = LicourPaths(baseDirectory: root.appendingPathComponent("data"))
+        let manager = BottleManager(paths: paths, trash: { _ in Issue.record("Trash would break another bottle's path") })
+        let parent = try await manager.createBottle(name: "Parent", customDirectory: root.appendingPathComponent("Parent"))
+        let outside = root.appendingPathComponent("Outside", isDirectory: true)
+        try fm.createDirectory(at: outside, withIntermediateDirectories: false)
+        let link = parent.path.appendingPathComponent("Link", isDirectory: true)
+        try fm.createSymbolicLink(at: link, withDestinationURL: outside)
+        _ = try await manager.createBottle(name: "Child", customDirectory: link.appendingPathComponent("Child"))
+        await #expect(throws: CleanupError.self) {
+            try await manager.trashBottle(id: parent.id, expectedPath: parent.path)
+        }
+    }
+
+    @Test func refusesTrashWhenAnotherBottleDependsOnAnIntermediateSymlink() async throws {
+        let temp = NSTemporaryDirectory()
+        let root = URL(fileURLWithPath: temp.hasPrefix("/var/") ? "/private" + temp : temp)
+            .appendingPathComponent(UUID().uuidString)
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: root) }
+        let manager = BottleManager(paths: LicourPaths(baseDirectory: root.appendingPathComponent("data")),
+                                   trash: { _ in Issue.record("Trash would break another bottle's path") })
+        let parent = try await manager.createBottle(name: "Parent", customDirectory: root.appendingPathComponent("Parent"))
+        let outside = root.appendingPathComponent("Outside", isDirectory: true)
+        try fm.createDirectory(at: outside, withIntermediateDirectories: false)
+        let hop = parent.path.appendingPathComponent("Hop", isDirectory: true)
+        try fm.createSymbolicLink(at: hop, withDestinationURL: outside)
+        let alias = root.appendingPathComponent("Alias", isDirectory: true)
+        try fm.createSymbolicLink(at: alias, withDestinationURL: hop)
+        let child = try await manager.createBottle(name: "Child", customDirectory: alias.appendingPathComponent("Child"))
+        await #expect(throws: CleanupError.self) {
+            try await manager.trashBottle(id: parent.id, expectedPath: parent.path)
+        }
+        #expect(try await manager.listBottles().count == 2)
+        #expect(fm.fileExists(atPath: child.driveCURL.path))
+    }
+
     @Test(arguments: [false, true])
     func trashUpdatesIndexOnlyAfterSuccess(shouldFail: Bool) async throws {
         let temp = NSTemporaryDirectory()

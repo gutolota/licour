@@ -154,6 +154,7 @@ public actor BottleManager {
         let targetURL: URL
         if let customDirectory {
             targetURL = customDirectory.standardizedFileURL
+            try validateBottleLocation(targetURL)
         } else {
             let slug = Self.slugify(trimmedName)
             var candidate = paths.bottlesDirectory.appendingPathComponent(slug, isDirectory: true)
@@ -216,6 +217,9 @@ public actor BottleManager {
         guard let idx = index.firstIndex(where: { $0.id == bottle.id }) else {
             throw BottleManagerError.bottleNotFound(bottle.id.uuidString)
         }
+        if index[idx].path.path != bottle.path.path {
+            try validateBottleLocation(bottle.path)
+        }
 
         var updated = bottle
         updated.updatedAt = Date()
@@ -247,13 +251,19 @@ public actor BottleManager {
 
         let entry = index[idx]
         if let trashExpectedPath {
-            let targetComponents = entry.path.pathComponents
-            let protected = [paths.baseDirectory, FileManager.default.homeDirectoryForCurrentUser]
-                + index.filter { $0.id != id }.map(\.path)
             guard entry.path.path == trashExpectedPath.path, entry.path.path != "/",
-                  !protected.contains(where: { $0.pathComponents.starts(with: targetComponents) }),
-                  try CleanupService.isSafeDirectory(entry.path) else {
+                  try CleanupService.isSafeDirectory(entry.path),
+                  try !StoragePath.contains(entry.path, paths.baseDirectory),
+                  try !StoragePath.contains(entry.path, FileManager.default.homeDirectoryForCurrentUser) else {
                 throw CleanupError.unsafePath(entry.path)
+            }
+            // Endpoint ancestry misses intermediate symlink hops. Refuse to trash
+            // anything while another registration's directory cannot be verified.
+            for other in index where other.id != id {
+                guard try CleanupService.isSafeDirectory(other.path),
+                      try !StoragePath.overlaps(entry.path, other.path) else {
+                    throw CleanupError.unsafePath(entry.path)
+                }
             }
             let metadata = entry.path.appendingPathComponent(Self.metadataFilename)
             let attrs = try FileManager.default.attributesOfItem(atPath: metadata.path)
@@ -270,12 +280,21 @@ public actor BottleManager {
 
     // MARK: - Persistence Helpers
 
+    private func validateBottleLocation(_ url: URL) throws {
+        if try StoragePath.overlaps(url, paths.cacheDirectory) { throw CleanupError.unsafePath(url) }
+    }
+
     private func loadIndex() throws -> [BottleIndexEntry] {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: paths.bottlesIndexFile.path) else {
+        try Self.readIndex(paths: paths)
+    }
+
+    static func readIndex(paths: LicourPaths) throws -> [BottleIndexEntry] {
+        let data: Data
+        do {
+            data = try Data(contentsOf: paths.bottlesIndexFile)
+        } catch CocoaError.fileReadNoSuchFile {
             return []
         }
-        let data = try Data(contentsOf: paths.bottlesIndexFile)
         return try JSONDecoder().decode([BottleIndexEntry].self, from: data)
     }
 

@@ -7,12 +7,15 @@ import Testing
 struct GameLauncherTests {
     let bottle = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
 
-    @Test func embedsCachedArtworkOrFallsBackToAnIcon() throws {
+    @Test(arguments: ["icon.jpg", "library_600x900.jpg", "library_header.jpg"])
+    func embedsLocalSteamArtworkWithEmptyLicourCache(filename: String) async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? fm.removeItem(at: root) }
-        try fm.createDirectory(at: root, withIntermediateDirectories: false)
-        let jpg = root.appendingPathComponent("cover.jpg")
+        let steam = root.appendingPathComponent("Steam")
+        let directory = steam.appendingPathComponent("appcache/librarycache/1/0792bd657a88c95b72c337de40de3f80151557a1")
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let jpg = directory.appendingPathComponent(filename)
         let context = try #require(CGContext(data: nil, width: 100, height: 150, bitsPerComponent: 8,
                                              bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
@@ -22,7 +25,14 @@ struct GameLauncherTests {
         CGImageDestinationAddImage(encoder, try #require(context.makeImage()), nil)
         try #require(CGImageDestinationFinalize(encoder))
         let builder = GameLauncherBuilder(destination: root)
-        let custom = try builder.build(name: "Custom", bottleID: bottle, appID: 1, artwork: [jpg])
+        let paths = LicourPaths(baseDirectory: root.appendingPathComponent("Licour"))
+        let service = GameArtworkService(paths: paths) { _ in
+            Issue.record("Shortcut artwork should not use the network")
+            throw URLError(.notConnectedToInternet)
+        }
+        let artwork = await service.shortcutArtwork(appID: 1, steamDirectory: steam)
+        #expect(artwork.map { $0.resolvingSymlinksInPath() } == [jpg.resolvingSymlinksInPath()])
+        let custom = try builder.build(name: "Custom", bottleID: bottle, appID: 1, artwork: artwork)
         let fallback = try builder.build(name: "Fallback", bottleID: bottle, appID: 2, artwork: [root.appendingPathComponent("missing.jpg")])
         let icon = "Contents/Resources/AppIcon.icns"
         let customData = try Data(contentsOf: custom.appendingPathComponent(icon))
@@ -30,6 +40,7 @@ struct GameLauncherTests {
         #expect(customData.starts(with: "icns".utf8))
         #expect(fallbackData.starts(with: "icns".utf8))
         #expect(customData != fallbackData)
+        #expect(!fm.fileExists(atPath: paths.cacheDirectory.path))
     }
 
     @Test func publishesSignedBundleForExactIdentityWithoutClobbering() throws {
