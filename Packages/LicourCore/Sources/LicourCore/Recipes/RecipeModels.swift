@@ -33,6 +33,7 @@ public struct BottleRecipe: Codable, Sendable, Equatable, Identifiable {
     public let environmentVariables: [String: String]
     public let dllOverrides: [String: DLLOverrideMode]
     public let notes: String?
+    public let retinaMode: Bool?
 
     public init(
         schemaVersion: Int = 1,
@@ -45,8 +46,10 @@ public struct BottleRecipe: Codable, Sendable, Equatable, Identifiable {
         steamOptions: SteamBottleOptions? = nil,
         environmentVariables: [String: String] = [:],
         dllOverrides: [String: DLLOverrideMode] = [:],
-        notes: String? = nil
+        notes: String? = nil,
+        retinaMode: Bool? = nil
     ) {
+        self.retinaMode = retinaMode
         self.schemaVersion = schemaVersion
         self.id = id
         self.name = name
@@ -70,7 +73,8 @@ public struct BottleRecipe: Codable, Sendable, Equatable, Identifiable {
             metalHUDEnabled: false,
             environmentVariables: environmentVariables,
             dllOverrides: dllOverrides,
-            steamOptions: steamOptions
+            steamOptions: steamOptions,
+            retinaMode: retinaMode ?? false
         )
     }
 }

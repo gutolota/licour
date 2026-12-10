@@ -171,6 +171,8 @@ public actor SteamIntegrationService {
             resolvedEngine = try await resolveEngine(for: bottle)
         }
 
+        await applyRetinaMode(bottle: bottle, engine: resolvedEngine, useRosetta: useRosetta)
+
         let steamExe = steamExecutableURL(in: bottle)
         let baseArgs = bottle.configuration.steamOptions?.effectiveLaunchArguments
             ?? []
@@ -212,6 +214,7 @@ public actor SteamIntegrationService {
             // Persist the recipe's overrides as Wine AppDefaults for the game executable instead.
             await persistAppDefaultsOverrides(recipe: effectiveRecipe, game: game, bottle: bottle, engine: engine, useRosetta: useRosetta)
         }
+        await applyRetinaMode(bottle: bottle, engine: engine, useRosetta: useRosetta)
         let steamEnv: [String: String] = [
             "SteamAppId": "\(game.manifest.appID)",
             "SteamGameId": "\(game.manifest.appID)"
@@ -310,6 +313,20 @@ public actor SteamIntegrationService {
                 useRosetta: useRosetta
             )
         }
+    }
+
+    /// Writes the bottle's Retina mode to the Wine Mac driver key. Best effort; never blocks a launch.
+    private func applyRetinaMode(bottle: Bottle, engine: InstalledEngine, useRosetta: Bool) async {
+        _ = try? await supervisor.launchAndWait(
+            LaunchRequest(
+                bottle: bottle,
+                engine: engine,
+                executable: "reg",
+                arguments: RetinaMode.regArguments(enabled: bottle.configuration.retinaMode),
+                useRosetta: useRosetta
+            ),
+            timeoutSeconds: 60
+        )
     }
 
     /// Writes a game recipe's DLL overrides to `HKCU\Software\Wine\AppDefaults\<exe>\DllOverrides`.

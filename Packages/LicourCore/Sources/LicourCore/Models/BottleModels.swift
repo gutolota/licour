@@ -78,6 +78,8 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
     public var environmentVariables: [String: String]
     public var dllOverrides: [String: DLLOverrideMode]
     public var steamOptions: SteamBottleOptions?
+    /// Wine Mac driver Retina mode (full native resolution).
+    public var retinaMode: Bool
 
     public init(
         windowsVersion: WindowsVersion = .win10,
@@ -87,8 +89,10 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
         metalHUDEnabled: Bool = false,
         environmentVariables: [String: String] = [:],
         dllOverrides: [String: DLLOverrideMode] = [:],
-        steamOptions: SteamBottleOptions? = nil
+        steamOptions: SteamBottleOptions? = nil,
+        retinaMode: Bool = false
     ) {
+        self.retinaMode = retinaMode
         self.windowsVersion = windowsVersion
         self.engineID = engineID
         self.graphicsBackend = graphicsBackend
@@ -97,6 +101,24 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
         self.environmentVariables = environmentVariables
         self.dllOverrides = dllOverrides
         self.steamOptions = steamOptions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case windowsVersion, engineID, graphicsBackend, syncMode, metalHUDEnabled,
+             environmentVariables, dllOverrides, steamOptions, retinaMode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        windowsVersion = try c.decode(WindowsVersion.self, forKey: .windowsVersion)
+        engineID = try c.decodeIfPresent(String.self, forKey: .engineID)
+        graphicsBackend = try c.decode(GraphicsBackend.self, forKey: .graphicsBackend)
+        syncMode = try c.decode(SyncMode.self, forKey: .syncMode)
+        metalHUDEnabled = try c.decodeIfPresent(Bool.self, forKey: .metalHUDEnabled) ?? false
+        environmentVariables = try c.decodeIfPresent([String: String].self, forKey: .environmentVariables) ?? [:]
+        dllOverrides = try c.decodeIfPresent([String: DLLOverrideMode].self, forKey: .dllOverrides) ?? [:]
+        steamOptions = try c.decodeIfPresent(SteamBottleOptions.self, forKey: .steamOptions)
+        retinaMode = try c.decodeIfPresent(Bool.self, forKey: .retinaMode) ?? false
     }
 
     /// Computes final Wine launch environment variables, optionally applying a game recipe on top.

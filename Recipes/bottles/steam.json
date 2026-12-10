@@ -5,6 +5,7 @@
   "windowsVersion": "win10",
   "graphicsBackend": "dxmt",
   "syncMode": "msync",
+  "retinaMode": true,
   "installer": {
     "downloadURL": "https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe",
     "filename": "SteamSetup.exe",

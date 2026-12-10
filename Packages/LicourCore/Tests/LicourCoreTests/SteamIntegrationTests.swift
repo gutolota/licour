@@ -37,6 +37,10 @@ struct SteamIntegrationTests {
             echo "STEAM_DLLOVERRIDES:$WINEDLLOVERRIDES"
             exit 0
             ;;
+          reg)
+            echo "REG:$*"
+            exit 0
+            ;;
           *REPO.exe)
             echo "GAME_ENV:AppId=$SteamAppId|MSYNC=$WINEMSYNC|DLL=$WINEDLLOVERRIDES"
             exit 0
@@ -325,6 +329,8 @@ struct SteamIntegrationTests {
         #expect(logs.contains("STEAM_ARGS:-applaunch 3241660"))
         #expect(!logs.contains(where: { $0.contains("-silent") }))
         #expect(!logs.contains { $0.contains("gameoverlayrenderer") })
+        #expect(bottle.configuration.retinaMode)
+        #expect(logs.contains("REG:add HKCU\\Software\\Wine\\Mac Driver /v RetinaMode /t REG_SZ /d y /f"))
     }
 }
 
