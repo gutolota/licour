@@ -80,8 +80,15 @@ Licour does not ship any third-party binaries. Engines and layers are downloaded
 
 ## Getting started
 
-### 1. Build
+### 1. Download or build
 
+**Download:** grab `Licour-<version>.dmg` from [Releases](https://github.com/gutolota/licour/releases) and drag Licour to Applications. The app is ad-hoc signed but **not notarized**, so macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**, or run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Licour.app
+```
+
+**Build from source:**
 ```bash
 git clone https://github.com/gutolota/licour.git
 cd licour
@@ -93,6 +100,9 @@ alias licour="$PWD/Packages/LicourCore/.build/release/licour"
 # macOS app (no Xcode required) → build/Licour.app
 ./scripts/build-app.sh
 open build/Licour.app
+
+# Release DMG → build/Licour-<version>.dmg
+./scripts/make-dmg.sh
 ```
 
 If you have Xcode, you can open `LicourApp/Licour.xcodeproj` instead. It links the local package `Packages/LicourCore`.

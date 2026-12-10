@@ -8,10 +8,13 @@ APP_BUNDLE="$BUILD_DIR/Licour.app"
 APP_CONTENTS="$APP_BUNDLE/Contents"
 APP_MACOS="$APP_CONTENTS/MacOS"
 APP_RESOURCES="$APP_CONTENTS/Resources"
+CONFIGURATION="${CONFIGURATION:-debug}"
+SWIFTC_OPT=()
+[ "$CONFIGURATION" = "release" ] && SWIFTC_OPT=(-O)
 
 echo "[1/5] Compilando LicourCore..."
-swift build --package-path "$PACKAGE_DIR" --product LicourCore
-BIN_PATH="$(swift build --package-path "$PACKAGE_DIR" --show-bin-path)"
+swift build --package-path "$PACKAGE_DIR" -c "$CONFIGURATION" --product LicourCore
+BIN_PATH="$(swift build --package-path "$PACKAGE_DIR" -c "$CONFIGURATION" --show-bin-path)"
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_MACOS" "$APP_RESOURCES"
@@ -31,6 +34,7 @@ SDK_PATH="/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
 /Library/Developer/CommandLineTools/usr/bin/swiftc \
   -parse-as-library \
   -swift-version 6 \
+  ${SWIFTC_OPT[@]+"${SWIFTC_OPT[@]}"} \
   -target arm64-apple-macos14.0 \
   -sdk "$SDK_PATH" \
   -module-cache-path /tmp/licour-swift-cache \
