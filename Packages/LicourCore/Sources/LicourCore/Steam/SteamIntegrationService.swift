@@ -135,6 +135,13 @@ public actor SteamIntegrationService {
     }
 
     public func resolveEngine(for bottle: Bottle) async throws -> InstalledEngine {
+        let engine = try await resolveConfiguredEngine(for: bottle)
+        // Steam's CEF helper needs --in-process-gpu for the overlay to render (CrossOver parity).
+        _ = try? SteamWebHelperPatch.apply(wineBinaryURL: engine.wineBinaryURL)
+        return engine
+    }
+
+    private func resolveConfiguredEngine(for bottle: Bottle) async throws -> InstalledEngine {
         if let engineID = bottle.configuration.engineID,
            let configured = try await engineManager.engine(id: engineID) {
             return configured

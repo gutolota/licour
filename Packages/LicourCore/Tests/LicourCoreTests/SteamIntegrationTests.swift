@@ -130,7 +130,7 @@ struct SteamIntegrationTests {
         let repoGame = try #require(games.first)
         #expect(repoGame.manifest.appID == 3241660)
         #expect(repoGame.appliedRecipe?.id == "steam-3241660-repo")
-        #expect(repoGame.isSteamOverlayDisabled)
+        #expect(!repoGame.isSteamOverlayDisabled)
 
         let resolvedExe = try #require(libraryService.resolvePrimaryExecutable(for: repoGame))
         #expect(resolvedExe.lastPathComponent == "REPO.exe")
@@ -146,7 +146,7 @@ struct SteamIntegrationTests {
         #expect(gameExit == 0)
 
         let gameLogs = await supervisor.recentLogs(forBottle: provisionedBottle.id, limit: 100).map(\.message)
-        #expect(gameLogs.contains("GAME_ENV:AppId=3241660|MSYNC=1|DLL=gameoverlayrenderer=d;gameoverlayrenderer64=d"))
+        #expect(gameLogs.contains("GAME_ENV:AppId=3241660|MSYNC=1|DLL="))
 
         // 4. Dispatch steam://joinlobby/3241660/... and verify it targets provisionedBottle (not decoy)
         let lobbyURL = try #require(URL(string: "steam://joinlobby/3241660/109775241000000000/76561198000000000"))
@@ -161,7 +161,7 @@ struct SteamIntegrationTests {
 
         let postDispatchLogs = await supervisor.recentLogs(forBottle: provisionedBottle.id, limit: 100).map(\.message)
         #expect(postDispatchLogs.contains("STEAM_ARGS:\(lobbyURL.absoluteString)"))
-        #expect(postDispatchLogs.contains("STEAM_DLLOVERRIDES:gameoverlayrenderer=d;gameoverlayrenderer64=d"))
+        #expect(!postDispatchLogs.contains { $0.contains("gameoverlayrenderer") })
     }
 
     @Test
@@ -324,7 +324,7 @@ struct SteamIntegrationTests {
         let logs = await supervisor.recentLogs(forBottle: bottle.id, limit: 50).map(\.message)
         #expect(logs.contains("STEAM_ARGS:-applaunch 3241660"))
         #expect(!logs.contains(where: { $0.contains("-silent") }))
-        #expect(logs.contains("STEAM_DLLOVERRIDES:gameoverlayrenderer=d;gameoverlayrenderer64=d"))
+        #expect(!logs.contains { $0.contains("gameoverlayrenderer") })
     }
 }
 

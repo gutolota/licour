@@ -30,15 +30,15 @@ struct RecipeStoreTests {
         #expect(gameRecipe.name == "R.E.P.O.")
         #expect(gameRecipe.graphicsBackend == .dxmt)
         #expect(gameRecipe.syncMode == .msync)
-        #expect(gameRecipe.disableSteamOverlay)
-        #expect(gameRecipe.dllOverrides["gameoverlayrenderer64"] == .disabled)
-        #expect(gameRecipe.dllOverrides["gameoverlayrenderer"] == .disabled)
+        #expect(!gameRecipe.disableSteamOverlay)
+        #expect(gameRecipe.dllOverrides["gameoverlayrenderer64"] == nil)
+        #expect(gameRecipe.dllOverrides["gameoverlayrenderer"] == nil)
 
         let config = steam.makeConfiguration(engineID: "winecx-24")
         let env = config.resolvedEnvironment(gameRecipe: gameRecipe)
         #expect(env["WINEMSYNC"] == "1")
         #expect(env["WINEESYNC"] == nil)
-        #expect(env["WINEDLLOVERRIDES"] == "gameoverlayrenderer=d;gameoverlayrenderer64=d")
+        #expect(env["WINEDLLOVERRIDES"]?.contains("gameoverlayrenderer") != true)
     }
 
     @Test

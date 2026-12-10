@@ -5,15 +5,12 @@
   "name": "R.E.P.O.",
   "graphicsBackend": "dxmt",
   "syncMode": "msync",
-  "disableSteamOverlay": true,
-  "dllOverrides": {
-    "gameoverlayrenderer64": "disabled",
-    "gameoverlayrenderer": "disabled"
-  },
+  "disableSteamOverlay": false,
+  "dllOverrides": {},
   "environmentVariables": {
     "WINEMSYNC": "1"
   },
   "launchArguments": [],
   "executableRelativePath": "REPO.exe",
-  "notes": "Isolates the Steam Overlay (gameoverlayrenderer64/gameoverlayrenderer) to avoid deadlocks and multiplayer crashes when opening invites. Join lobbies through Licour's steam://joinlobby/... routing or from the Steam Friends list outside the overlay."
+  "notes": "Steam Overlay enabled. Licour patches the engine so steamwebhelper.exe runs with --in-process-gpu (CrossOver parity); without it the overlay UI stops delivering frames and the game freezes on Shift+Tab."
 }

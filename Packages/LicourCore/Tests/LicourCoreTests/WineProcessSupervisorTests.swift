@@ -70,7 +70,7 @@ struct WineProcessSupervisorTests {
         let messages = logs.map(\.message)
         #expect(messages.contains("WINEPREFIX=\(bottle.path.path)"))
         #expect(messages.contains("WINEMSYNC=1"))
-        #expect(messages.contains("WINEDLLOVERRIDES=gameoverlayrenderer=d;gameoverlayrenderer64=d"))
+        #expect(!messages.contains { $0.contains("gameoverlayrenderer") })
         #expect(logs.contains { $0.stream == .stderr && $0.message == "ERR_SAMPLE" })
 
         let logFiles = try fm.contentsOfDirectory(at: paths.logsDirectory, includingPropertiesForKeys: nil)
