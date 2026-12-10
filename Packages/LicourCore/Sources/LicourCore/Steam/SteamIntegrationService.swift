@@ -199,6 +199,12 @@ public actor SteamIntegrationService {
 
         let engine = try await resolveEngine(for: bottle)
         let effectiveRecipe = game.appliedRecipe ?? (try? recipeStore?.gameRecipe(forSteamAppID: game.manifest.appID))
+        if let effectiveRecipe {
+            // When Steam is already running, `-applaunch` is forwarded over IPC and the game is
+            // spawned by the existing Steam process, so per-launch WINEDLLOVERRIDES never reach it.
+            // Persist the recipe's overrides as Wine AppDefaults for the game executable instead.
+            await persistAppDefaultsOverrides(recipe: effectiveRecipe, game: game, bottle: bottle, engine: engine, useRosetta: useRosetta)
+        }
         let steamEnv: [String: String] = [
             "SteamAppId": "\(game.manifest.appID)",
             "SteamGameId": "\(game.manifest.appID)"
@@ -295,6 +301,42 @@ public actor SteamIntegrationService {
                 extraArguments: steamArgs,
                 gameRecipe: effectiveRecipe,
                 useRosetta: useRosetta
+            )
+        }
+    }
+
+    /// Writes a game recipe's DLL overrides to `HKCU\Software\Wine\AppDefaults\<exe>\DllOverrides`.
+    ///
+    /// Best effort: failures are ignored so a registry problem never blocks a launch.
+    private func persistAppDefaultsOverrides(
+        recipe: GameRecipe,
+        game: InstalledGame,
+        bottle: Bottle,
+        engine: InstalledEngine,
+        useRosetta: Bool
+    ) async {
+        guard !recipe.dllOverrides.isEmpty else { return }
+        let exeName: String
+        if let relative = recipe.executableRelativePath, !relative.isEmpty {
+            exeName = (relative.replacingOccurrences(of: "\\", with: "/") as NSString).lastPathComponent
+        } else if let exeURL = GameLibraryService().resolvePrimaryExecutable(for: game) {
+            exeName = exeURL.lastPathComponent
+        } else {
+            return
+        }
+        let key = "HKCU\\Software\\Wine\\AppDefaults\\\(exeName)\\DllOverrides"
+        for (dll, mode) in recipe.dllOverrides.sorted(by: { $0.key < $1.key }) {
+            // In the registry, an empty string means "disabled".
+            let value = mode == .disabled ? "" : mode.wineToken
+            _ = try? await supervisor.launchAndWait(
+                LaunchRequest(
+                    bottle: bottle,
+                    engine: engine,
+                    executable: "reg",
+                    arguments: ["add", key, "/v", dll, "/t", "REG_SZ", "/d", value, "/f"],
+                    useRosetta: useRosetta
+                ),
+                timeoutSeconds: 60
             )
         }
     }
