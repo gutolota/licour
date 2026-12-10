@@ -335,6 +335,32 @@ struct SteamIntegrationTests {
     }
 
     @Test
+    func explicitD3DMetalRecipeRejectsFrameworkOnlyBeforeStartingWine() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("licour-dx12-\(UUID())")
+        defer { try? fm.removeItem(at: root) }
+        let paths = LicourPaths(baseDirectory: root)
+        let service = SteamIntegrationService(paths: paths)
+        let engine = try await makeFakeWineEngine(in: root, engineManager: service.engineManager)
+        let bottle = try await service.bottleManager.createBottle(name: "DX12", engineID: engine.id)
+        let steam = service.steamExecutableURL(in: bottle)
+        try fm.createDirectory(at: steam.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: steam)
+        let layer = paths.layersDirectory.appendingPathComponent("d3dmetal")
+        let framework = layer.appendingPathComponent("D3DMetal.framework")
+        try fm.createDirectory(at: framework, withIntermediateDirectories: true)
+        try Data([1]).write(to: framework.appendingPathComponent("D3DMetal"))
+        let recipe = GameRecipe(id: "test-dx12", steamAppID: 1817070, name: "Test DX12", graphicsBackend: .d3dmetal)
+
+        do {
+            _ = try await service.launchSteam(in: bottle, engine: engine, extraArguments: ["-applaunch", "1817070"], gameRecipe: recipe, useRosetta: false)
+            Issue.record("Expected the framework-only layer to be rejected")
+        } catch SteamIntegrationError.incompleteD3DMetalLayer {
+            #expect(await service.supervisor.recentLogs(forBottle: bottle.id).isEmpty)
+        }
+    }
+
+    @Test
     func smartSteamFirstUsesVisibleSteamApplaunchUntilUserLoggedIn() async throws {
         let fm = FileManager.default
         let tempRoot = fm.temporaryDirectory.appendingPathComponent("licour-smartsteam-tests-\(UUID().uuidString)", isDirectory: true)

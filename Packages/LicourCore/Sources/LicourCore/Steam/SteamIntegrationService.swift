@@ -7,6 +7,7 @@ public enum SteamIntegrationError: Error, LocalizedError, Sendable {
     case noEngineAvailable(Bottle)
     case gameNotFound(appID: Int)
     case invalidSteamLibrary(URL)
+    case incompleteD3DMetalLayer
 
     public var errorDescription: String? {
         switch self {
@@ -20,6 +21,8 @@ public enum SteamIntegrationError: Error, LocalizedError, Sendable {
             return "Steam game AppID \(appID) not found in any accessible bottle."
         case .invalidSteamLibrary(let url):
             return "Directory does not look like a Steam library (missing 'steamapps' folder): \(url.path)"
+        case .incompleteD3DMetalLayer:
+            return "This Steam game recipe requires D3DMetal. The installed layer must contain the D3DMetal framework and the matching Wine DXGI and D3D12 modules; the framework alone is not enough."
         }
     }
 }
@@ -176,6 +179,7 @@ public actor SteamIntegrationService {
         guard isSteamInstalled(in: bottle) else {
             throw SteamIntegrationError.steamNotInstalled(bottle)
         }
+        _ = try await launchLayer(for: gameRecipe)
         let resolvedEngine: InstalledEngine
         if let engine {
             resolvedEngine = engine
@@ -195,11 +199,10 @@ public actor SteamIntegrationService {
         gameRecipe: GameRecipe?, useRosetta: Bool
     ) async throws -> ManagedProcessInfo {
         guard isSteamInstalled(in: bottle) else { throw SteamIntegrationError.steamNotInstalled(bottle) }
+        let d3dmetalURL = try await launchLayer(for: gameRecipe)
         let steamExe = steamExecutableURL(in: bottle)
         let baseArgs = bottle.configuration.steamOptions?.effectiveLaunchArguments
             ?? []
-        let d3dmetalURL = await engineManager.installedD3DMetalURL()
-
         return try await supervisor.launch(
             LaunchRequest(
                 bottle: bottle,
@@ -238,8 +241,9 @@ public actor SteamIntegrationService {
             throw BottleManagerError.bottleNotFound(game.bottleID.uuidString)
         }
 
-        let engine = try await resolveEngine(for: bottle)
         let effectiveRecipe = game.appliedRecipe ?? (try? recipeStore?.gameRecipe(forSteamAppID: game.manifest.appID))
+        let d3dmetalURL = try await launchLayer(for: effectiveRecipe)
+        let engine = try await resolveEngine(for: bottle)
         let prefix = try reserveDisplayLaunch(bottle)
         defer { launchingPrefixes.remove(prefix) }
         try await prepareDisplay(bottle: bottle, engine: engine, prefix: prefix, useRosetta: useRosetta) {
@@ -253,8 +257,6 @@ public actor SteamIntegrationService {
             "SteamAppId": "\(game.manifest.appID)",
             "SteamGameId": "\(game.manifest.appID)"
         ]
-        let d3dmetalURL = await engineManager.installedD3DMetalURL()
-
         switch mode {
         case .smartSteamFirst:
             let running = await supervisor.runningProcesses(forBottle: bottle.id)
@@ -376,6 +378,27 @@ public actor SteamIntegrationService {
         // The helpers briefly start Wine. Let that session exit naturally before launching Steam.
         guard try await registry.waitForIdle(seconds: 8) else { throw RetinaScaleError.restartSession }
         preparedDisplays[prefix] = display
+    }
+
+    private func launchLayer(for recipe: GameRecipe?) async throws -> URL? {
+        let layer = await engineManager.installedD3DMetalURL()
+        guard recipe?.graphicsBackend == .d3dmetal else { return layer }
+
+        // Reject known-incomplete imports. File presence does not prove module loading or engine compatibility.
+        func hasPayload(_ url: URL) -> Bool {
+            let values = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            return values?.isRegularFile == true && (values?.fileSize ?? 0) > 0
+                && FileManager.default.isReadableFile(atPath: url.path)
+        }
+        let modules = ["x86_64-windows/dxgi.dll", "x86_64-windows/d3d12.dll",
+                       "x86_64-unix/dxgi.so", "x86_64-unix/d3d12.so"]
+        guard let layer, hasPayload(layer.appendingPathComponent("D3DMetal.framework/D3DMetal")),
+              [layer.appendingPathComponent("wine"), layer].contains(where: { root in
+                  modules.allSatisfy { hasPayload(root.appendingPathComponent($0)) }
+              }) else {
+            throw SteamIntegrationError.incompleteD3DMetalLayer
+        }
+        return layer
     }
 
     /// Writes a game recipe's DLL overrides to `HKCU\Software\Wine\AppDefaults\<exe>\DllOverrides`.
