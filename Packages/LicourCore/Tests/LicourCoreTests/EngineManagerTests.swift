@@ -85,8 +85,11 @@ struct EngineManagerTests {
         )
         #expect(withDXMT.supportsDXMT)
         #expect(withDXMT.dxmtVersion == "0.40")
-        #expect(fm.fileExists(atPath: withDXMT.libDirectoryURL.appendingPathComponent("wine/x86_64-windows/d3d11.dll").path))
-        #expect(fm.fileExists(atPath: withDXMT.libDirectoryURL.appendingPathComponent("wine/x86_64-unix/winemetal.so").path))
+        // DXMT is stored as a separate layer; the engine's builtin d3d11 must stay untouched.
+        let dxmtLayer = await reloadedManager.dxmtLayerURL(version: "0.40")
+        #expect(fm.fileExists(atPath: dxmtLayer.appendingPathComponent("x86_64-windows/d3d11.dll").path))
+        #expect(fm.fileExists(atPath: dxmtLayer.appendingPathComponent("x86_64-unix/winemetal.so").path))
+        #expect(!fm.fileExists(atPath: withDXMT.libDirectoryURL.appendingPathComponent("wine/x86_64-unix/winemetal.so").path))
 
         // Import fake D3DMetal.framework
         let gptkSrc = tempRoot.appendingPathComponent("GPTK/redist/lib", isDirectory: true)

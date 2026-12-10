@@ -206,6 +206,7 @@ LICOUR_DISPLAY_USER=maverick build/Licour.app/Contents/MacOS/Licour \
 
 - **`run_wineboot failed to start wineboot 1` with Sikarugir Wine 11.** This engine needs `SikarugirAppWine11=1` in the environment. Licour sets it automatically when the engine's `version` file mentions Sikarugir.
 - **`Library not loaded: @rpath/libinotify.0.dylib`.** Some engine binaries have no `LC_RPATH`. Licour adds the engine's and the Sikarugir Template's `Frameworks` to `DYLD_FALLBACK_LIBRARY_PATH`. If you run Wine by hand, do the same.
+- **Steam window is black or never appears.** Steam's CEF renders through Direct3D 11 in a GPU process that draws into another process's window. Licour injects DXMT per launch (`WINEDLLPATH_DXMT`) and sets `DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN=1`. For Sikarugir engines it uses the DXMT bundled with the Sikarugir Template, because it has to match the engine's `winemetal.dll`. DXMT is never copied over the engine's builtin `d3d11`/`dxgi`; doing that was the cause of the black window.
 - **`try_map_free_area mmap() error` / `setupapi copy error 1812`.** These are harmless noise.
 - **Steam opens but the game doesn't.** The game may need you to log in to Steam first. Check the newest file in `~/Library/Application Support/Licour/Logs/`.
 

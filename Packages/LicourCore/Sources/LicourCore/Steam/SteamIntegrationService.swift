@@ -166,7 +166,7 @@ public actor SteamIntegrationService {
 
         let steamExe = steamExecutableURL(in: bottle)
         let baseArgs = bottle.configuration.steamOptions?.effectiveLaunchArguments
-            ?? ["-no-dwrite", "-cef-disable-gpu"]
+            ?? []
         let d3dmetalURL = await engineManager.installedD3DMetalURL()
 
         return try await supervisor.launch(

@@ -49,8 +49,8 @@ public struct SteamBottleOptions: Codable, Sendable, Equatable {
     public init(
         registerURLScheme: Bool = true,
         disableOverlayByDefault: Bool = false,
-        disableCEFGPUAcceleration: Bool = true,
-        extraLaunchArguments: [String] = ["-no-dwrite"]
+        disableCEFGPUAcceleration: Bool = false,
+        extraLaunchArguments: [String] = []
     ) {
         self.registerURLScheme = registerURLScheme
         self.disableOverlayByDefault = disableOverlayByDefault

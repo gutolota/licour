@@ -23,7 +23,7 @@ struct RecipeStoreTests {
         #expect(steam.syncMode == .msync)
         #expect(steam.installer?.filename == "SteamSetup.exe")
         #expect(steam.steamOptions?.registerURLScheme == true)
-        #expect(steam.steamOptions?.disableCEFGPUAcceleration == true)
+        #expect(steam.steamOptions?.disableCEFGPUAcceleration == false)
 
         let gameRecipe = try #require(try store.gameRecipe(forSteamAppID: 3241660))
         #expect(gameRecipe.id == "steam-3241660-repo")

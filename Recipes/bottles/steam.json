@@ -16,14 +16,12 @@
   "steamOptions": {
     "registerURLScheme": true,
     "disableOverlayByDefault": false,
-    "disableCEFGPUAcceleration": true,
-    "extraLaunchArguments": [
-      "-no-dwrite"
-    ]
+    "disableCEFGPUAcceleration": false,
+    "extraLaunchArguments": []
   },
   "environmentVariables": {
     "WINEMSYNC": "1"
   },
   "dllOverrides": {},
-  "notes": "Sets up a Windows 10 x64 bottle with DXMT (D3D11 to Metal) and MSync to reduce thread stalls. Steam's CEF GPU acceleration and DirectWrite are disabled by default to avoid black windows or steamwebhelper crashes under WineCX."
+  "notes": "Sets up a Windows 10 x64 bottle with DXMT (D3D11 to Metal) and MSync to reduce thread stalls. DXMT is injected per launch with cross-process swapchains enabled so Steam's CEF renders correctly."
 }

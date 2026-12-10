@@ -160,7 +160,7 @@ struct SteamIntegrationTests {
         #expect(steamExit == 0)
 
         let postDispatchLogs = await supervisor.recentLogs(forBottle: provisionedBottle.id, limit: 100).map(\.message)
-        #expect(postDispatchLogs.contains("STEAM_ARGS:-no-dwrite -cef-disable-gpu \(lobbyURL.absoluteString)"))
+        #expect(postDispatchLogs.contains("STEAM_ARGS:\(lobbyURL.absoluteString)"))
         #expect(postDispatchLogs.contains("STEAM_DLLOVERRIDES:gameoverlayrenderer=d;gameoverlayrenderer64=d"))
     }
 
@@ -322,7 +322,7 @@ struct SteamIntegrationTests {
         #expect(exitCode == 0)
 
         let logs = await supervisor.recentLogs(forBottle: bottle.id, limit: 50).map(\.message)
-        #expect(logs.contains("STEAM_ARGS:-no-dwrite -cef-disable-gpu -applaunch 3241660"))
+        #expect(logs.contains("STEAM_ARGS:-applaunch 3241660"))
         #expect(!logs.contains(where: { $0.contains("-silent") }))
         #expect(logs.contains("STEAM_DLLOVERRIDES:gameoverlayrenderer=d;gameoverlayrenderer64=d"))
     }

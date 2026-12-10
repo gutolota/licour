@@ -125,9 +125,17 @@ public actor WineProcessSupervisor {
         let versionFile = request.engine.wineBinaryURL
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("version", isDirectory: false)
-        if let versionText = try? String(contentsOf: versionFile, encoding: .utf8),
-           versionText.lowercased().contains("sikarugir") {
+        let isSikarugirEngine = ((try? String(contentsOf: versionFile, encoding: .utf8)) ?? "")
+            .lowercased().contains("sikarugir")
+        if isSikarugirEngine {
             env["SikarugirAppWine11"] = "1"
+        }
+
+        // DXMT is injected per launch as a separate layer, never copied over the engine.
+        if effectiveBackend == .dxmt, let dxmtDir = resolveDXMTDirectory(for: request.engine, isSikarugirEngine: isSikarugirEngine) {
+            env["WINEDLLPATH_DXMT"] = dxmtDir.path
+            // Lets a swapchain target a window owned by another process (Steam's CEF GPU process).
+            env["DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN"] = "1"
         }
 
         let resolved = request.bottle.configuration.resolvedEnvironment(gameRecipe: request.gameRecipe)
@@ -140,6 +148,36 @@ public actor WineProcessSupervisor {
         }
 
         return env
+    }
+
+    /// Picks the DXMT build to inject.
+    ///
+    /// Sikarugir engines ship a `winemetal.dll` that must match the DXMT build, so for them the
+    /// DXMT bundled with the locally installed Sikarugir Template wins. Otherwise the DXMT layer
+    /// installed by `licour engine install-dxmt` is used.
+    public nonisolated func resolveDXMTDirectory(for engine: InstalledEngine, isSikarugirEngine: Bool) -> URL? {
+        let fm = FileManager.default
+        func valid(_ url: URL) -> Bool {
+            fm.fileExists(atPath: url.appendingPathComponent("x86_64-windows/d3d11.dll").path)
+        }
+        if isSikarugirEngine {
+            let templateRoot = URL(fileURLWithPath: "\(NSHomeDirectory())/Library/Application Support/Sikarugir/Template", isDirectory: true)
+            let templates = ((try? fm.contentsOfDirectory(at: templateRoot, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.pathExtension == "app" }
+                .sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: .numeric) == .orderedDescending }
+            for template in templates {
+                let candidate = template.appendingPathComponent("Contents/SharedSupport/renderer/dxmt/wine", isDirectory: true)
+                if valid(candidate) { return candidate }
+            }
+        }
+        if let version = engine.dxmtVersion {
+            let layer = paths.layersDirectory
+                .appendingPathComponent("dxmt", isDirectory: true)
+                .appendingPathComponent(version, isDirectory: true)
+                .appendingPathComponent("wine", isDirectory: true)
+            if valid(layer) { return layer }
+        }
+        return nil
     }
 
     /// Launches a process inside the requested bottle and engine without blocking on exit.

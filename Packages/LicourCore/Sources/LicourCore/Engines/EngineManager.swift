@@ -275,25 +275,38 @@ public actor EngineManager {
         guard let winSrc = findDirectory(named: "x86_64-windows", inside: inspectRoot, maxDepth: 5) else {
             throw EngineManagerError.invalidDXMTStructure(sourceURL)
         }
-        let unixSrc = findDirectory(named: "x86_64-unix", inside: inspectRoot, maxDepth: 5)
+        let archRoot = winSrc.deletingLastPathComponent()
 
+        // DXMT lives in its own layer directory and is injected per launch (WINEDLLPATH_DXMT).
+        // Never overwrite the engine's builtin d3d11/dxgi: Steam's CEF and other non-game
+        // processes need them, and replacing them globally leaves Steam with a black window.
         let engine = engines[index]
-        let wineLibDir = engine.libDirectoryURL.appendingPathComponent("wine", isDirectory: true)
-        let winDest = wineLibDir.appendingPathComponent("x86_64-windows", isDirectory: true)
-        try copyDirectoryContents(from: winSrc, to: winDest)
-
-        if let unixSrc {
-            let unixDest = wineLibDir.appendingPathComponent("x86_64-unix", isDirectory: true)
-            try copyDirectoryContents(from: unixSrc, to: unixDest)
+        let layerWineDir = dxmtLayerURL(version: version)
+        if fm.fileExists(atPath: layerWineDir.path) {
+            try fm.removeItem(at: layerWineDir)
+        }
+        try fm.createDirectory(at: layerWineDir, withIntermediateDirectories: true)
+        for arch in ["x86_64-windows", "i386-windows", "aarch64-windows", "x86_64-unix", "aarch64-unix"] {
+            let src = archRoot.appendingPathComponent(arch, isDirectory: true)
+            guard fm.fileExists(atPath: src.path) else { continue }
+            try copyDirectoryContents(from: src, to: layerWineDir.appendingPathComponent(arch, isDirectory: true))
         }
 
-        stripQuarantine(at: wineLibDir)
+        stripQuarantine(at: layerWineDir)
         var updated = engine
         updated.supportsDXMT = true
         updated.dxmtVersion = version
         engines[index] = updated
         try saveEngines(engines)
         return updated
+    }
+
+    /// Directory holding a DXMT layer (`<arch>-windows` / `<arch>-unix` subfolders), suitable for `WINEDLLPATH_DXMT`.
+    public nonisolated func dxmtLayerURL(version: String) -> URL {
+        paths.layersDirectory
+            .appendingPathComponent("dxmt", isDirectory: true)
+            .appendingPathComponent(version, isDirectory: true)
+            .appendingPathComponent("wine", isDirectory: true)
     }
 
     /// Imports user-supplied Apple D3DMetal/GPTK files into `Engines/Layers/d3dmetal/`.
