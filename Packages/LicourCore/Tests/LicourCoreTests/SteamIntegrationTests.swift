@@ -33,11 +33,29 @@ struct SteamIntegrationTests {
             exit 0
             ;;
           *steam.exe)
+            echo 'steam' >> "$WINEPREFIX/.display-trace"
             echo "STEAM_ARGS:$*"
             echo "STEAM_DLLOVERRIDES:$WINEDLLOVERRIDES"
             exit 0
             ;;
           reg)
+            dpi="$WINEPREFIX/.fake-logpixels"
+            if [ "$1" = query ]; then
+              echo 'reg:query:LogPixels' >> "$WINEPREFIX/.display-trace"
+            else
+              echo "reg:$1:$4" >> "$WINEPREFIX/.display-trace"
+            fi
+            if [ "$2" = 'HKCU\\Control Panel\\Desktop' ]; then
+              if [ -f "$WINEPREFIX/.fail-display" ]; then exit 5; fi
+              case "$1" in
+                query)
+                  echo 'HKEY_CURRENT_USER\\Control Panel\\Desktop'
+                  if [ -f "$dpi" ]; then printf '    LogPixels    REG_DWORD    0x%x\\n' "$(cat "$dpi")"; fi
+                  ;;
+                add) echo "$8" > "$dpi" ;;
+                delete) rm -f "$dpi" ;;
+              esac
+            fi
             echo "REG:$*"
             exit 0
             ;;
@@ -50,6 +68,9 @@ struct SteamIntegrationTests {
         """
         try script.write(to: fakeWine, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeWine.path)
+        let wineserver = binDir.appendingPathComponent("wineserver")
+        try "#!/bin/sh\n[ \"$1\" = '-w' ] || exit 2\nif [ -f \"$WINEPREFIX/.fake-active-session\" ]; then exec sleep 15; fi\n".write(to: wineserver, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wineserver.path)
 
         return try await engineManager.importEngine(
             from: engineSrc,
@@ -334,7 +355,9 @@ struct SteamIntegrationTests {
         let recipeStore = RecipeStore(recipesDirectory: try repoRecipesDirectory())
         let steamRecipe = try #require(try recipeStore.bottleRecipe(id: "steam"))
 
-        let bottle = try await bottleManager.createBottle(name: "Smart Steam", recipe: steamRecipe, engineID: engine.id)
+        var bottle = try await bottleManager.createBottle(name: "Smart Steam", recipe: steamRecipe, engineID: engine.id)
+        bottle.configuration.retinaDPICompensation = true
+        bottle = try await bottleManager.updateBottle(bottle)
         try fm.createDirectory(at: bottle.defaultSteamDirectoryURL, withIntermediateDirectories: true)
         try Data("STEAM".utf8).write(to: steamService.steamExecutableURL(in: bottle))
 
@@ -372,6 +395,35 @@ struct SteamIntegrationTests {
         #expect(!logs.contains { $0.contains("gameoverlayrenderer") })
         #expect(bottle.configuration.retinaMode)
         #expect(logs.contains("REG:add HKCU\\Software\\Wine\\Mac Driver /v RetinaMode /t REG_SZ /d y /f"))
+        let trace = bottle.path.appendingPathComponent(".display-trace")
+        func events() throws -> [String] {
+            try String(contentsOf: trace, encoding: .utf8).split(whereSeparator: \.isNewline).map(String.init)
+        }
+        let coldEvents = try events()
+        #expect(coldEvents.filter { $0.contains("RetinaMode") }.count == 1)
+        #expect(coldEvents.filter { $0.contains("LogPixels") || $0 == "steam" } ==
+            ["reg:query:LogPixels", "reg:add:LogPixels", "reg:query:LogPixels", "steam"])
+
+        let busy = bottle.path.appendingPathComponent(".fake-active-session")
+        try Data().write(to: busy)
+        bottle.configuration.retinaDPICompensation = false
+        await #expect(throws: RetinaScaleError.restartSession) {
+            try await steamService.launchSteam(in: bottle, useRosetta: false)
+        }
+        #expect(try events() == coldEvents)
+        try fm.removeItem(at: busy)
+
+        let restored = try await steamService.launchSteam(in: bottle, useRosetta: false)
+        _ = await supervisor.waitForExit(processID: restored.id, timeoutSeconds: 5)
+        #expect(try events().contains("reg:delete:LogPixels"))
+        #expect(!fm.fileExists(atPath: bottle.path.appendingPathComponent(".fake-logpixels").path))
+
+        bottle.configuration.retinaDPICompensation = true
+        try Data().write(to: bottle.path.appendingPathComponent(".fail-display"))
+        await #expect(throws: RetinaScaleError.registryUnavailable) {
+            try await steamService.launchSteam(in: bottle, useRosetta: false)
+        }
+        #expect(try events().last == "reg:query:LogPixels")
     }
 }
 

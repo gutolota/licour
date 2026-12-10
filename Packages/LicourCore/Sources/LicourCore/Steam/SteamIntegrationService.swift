@@ -51,6 +51,18 @@ public actor SteamIntegrationService {
     public let bottleManager: BottleManager
     public let supervisor: WineProcessSupervisor
     public let libraryScanner: SteamLibraryScanner
+    private var launchingPrefixes: Set<String> = []
+    private var preparedDisplays: [String: DisplaySettings] = [:]
+
+    private struct DisplaySettings: Equatable {
+        let retina: Bool
+        let compensate: Bool
+
+        init(_ configuration: BottleConfiguration) {
+            retina = configuration.retinaMode
+            compensate = retina && configuration.retinaDPICompensation
+        }
+    }
 
     public init(
         paths: LicourPaths = LicourPaths(),
@@ -171,8 +183,18 @@ public actor SteamIntegrationService {
             resolvedEngine = try await resolveEngine(for: bottle)
         }
 
-        await applyRetinaMode(bottle: bottle, engine: resolvedEngine, useRosetta: useRosetta)
+        let prefix = try reserveDisplayLaunch(bottle)
+        defer { launchingPrefixes.remove(prefix) }
+        try await prepareDisplay(bottle: bottle, engine: resolvedEngine, prefix: prefix, useRosetta: useRosetta)
+        return try await launchPreparedSteam(in: bottle, engine: resolvedEngine, extraArguments: extraArguments,
+                                             gameRecipe: gameRecipe, useRosetta: useRosetta)
+    }
 
+    private func launchPreparedSteam(
+        in bottle: Bottle, engine: InstalledEngine, extraArguments: [String],
+        gameRecipe: GameRecipe?, useRosetta: Bool
+    ) async throws -> ManagedProcessInfo {
+        guard isSteamInstalled(in: bottle) else { throw SteamIntegrationError.steamNotInstalled(bottle) }
         let steamExe = steamExecutableURL(in: bottle)
         let baseArgs = bottle.configuration.steamOptions?.effectiveLaunchArguments
             ?? []
@@ -181,7 +203,7 @@ public actor SteamIntegrationService {
         return try await supervisor.launch(
             LaunchRequest(
                 bottle: bottle,
-                engine: resolvedEngine,
+                engine: engine,
                 executable: steamExe.path,
                 arguments: baseArgs + extraArguments,
                 gameRecipe: gameRecipe,
@@ -218,13 +240,15 @@ public actor SteamIntegrationService {
 
         let engine = try await resolveEngine(for: bottle)
         let effectiveRecipe = game.appliedRecipe ?? (try? recipeStore?.gameRecipe(forSteamAppID: game.manifest.appID))
-        if let effectiveRecipe {
-            // When Steam is already running, `-applaunch` is forwarded over IPC and the game is
-            // spawned by the existing Steam process, so per-launch WINEDLLOVERRIDES never reach it.
-            // Persist the recipe's overrides as Wine AppDefaults for the game executable instead.
-            await persistAppDefaultsOverrides(recipe: effectiveRecipe, game: game, bottle: bottle, engine: engine, useRosetta: useRosetta)
+        let prefix = try reserveDisplayLaunch(bottle)
+        defer { launchingPrefixes.remove(prefix) }
+        try await prepareDisplay(bottle: bottle, engine: engine, prefix: prefix, useRosetta: useRosetta) {
+            if let effectiveRecipe {
+                // A game started by Steam IPC cannot inherit per-launch WINEDLLOVERRIDES.
+                // Only persist AppDefaults while preparing a cold prefix.
+                await self.persistAppDefaultsOverrides(recipe: effectiveRecipe, game: game, bottle: bottle, engine: engine, useRosetta: useRosetta)
+            }
         }
-        await applyRetinaMode(bottle: bottle, engine: engine, useRosetta: useRosetta)
         let steamEnv: [String: String] = [
             "SteamAppId": "\(game.manifest.appID)",
             "SteamGameId": "\(game.manifest.appID)"
@@ -262,7 +286,7 @@ public actor SteamIntegrationService {
             let steamArgs = ["-applaunch", "\(game.manifest.appID)"]
                 + (effectiveRecipe?.launchArguments ?? [])
                 + extraArguments
-            return try await launchSteam(
+            return try await launchPreparedSteam(
                 in: bottle,
                 engine: engine,
                 extraArguments: steamArgs,
@@ -275,7 +299,7 @@ public actor SteamIntegrationService {
                 ensureSteamAppIDFile(appID: game.manifest.appID, in: exeURL.deletingLastPathComponent())
                 let running = await supervisor.runningProcesses(forBottle: bottle.id)
                 if !running.contains(where: { $0.isSteamClient }) && isSteamInstalled(in: bottle) {
-                    _ = try? await launchSteam(
+                    _ = try? await launchPreparedSteam(
                         in: bottle,
                         engine: engine,
                         extraArguments: ["-silent"],
@@ -303,7 +327,7 @@ public actor SteamIntegrationService {
             let steamArgs = ["-applaunch", "\(game.manifest.appID)"]
                 + (effectiveRecipe?.launchArguments ?? [])
                 + extraArguments
-            return try await launchSteam(
+            return try await launchPreparedSteam(
                 in: bottle,
                 engine: engine,
                 extraArguments: steamArgs,
@@ -315,7 +339,7 @@ public actor SteamIntegrationService {
             let steamArgs = ["-applaunch", "\(game.manifest.appID)"]
                 + (effectiveRecipe?.launchArguments ?? [])
                 + extraArguments
-            return try await launchSteam(
+            return try await launchPreparedSteam(
                 in: bottle,
                 engine: engine,
                 extraArguments: steamArgs,
@@ -325,18 +349,33 @@ public actor SteamIntegrationService {
         }
     }
 
-    /// Writes the bottle's Retina mode to the Wine Mac driver key. Best effort; never blocks a launch.
-    private func applyRetinaMode(bottle: Bottle, engine: InstalledEngine, useRosetta: Bool) async {
-        _ = try? await supervisor.launchAndWait(
-            LaunchRequest(
-                bottle: bottle,
-                engine: engine,
-                executable: "reg",
-                arguments: RetinaMode.regArguments(enabled: bottle.configuration.retinaMode),
-                useRosetta: useRosetta
-            ),
-            timeoutSeconds: 60
-        )
+    private func reserveDisplayLaunch(_ bottle: Bottle) throws -> String {
+        let prefix = bottle.path.resolvingSymlinksInPath().path
+        guard launchingPrefixes.insert(prefix).inserted else { throw BottleManagerError.bottleBusy(bottle.path) }
+        return prefix
+    }
+
+    private func prepareDisplay(
+        bottle: Bottle, engine: InstalledEngine, prefix: String, useRosetta: Bool,
+        coldRegistryWork: () async -> Void = {}
+    ) async throws {
+        let display = DisplaySettings(bottle.configuration)
+        let registry = RetinaRegistry(bottle: bottle, engine: engine, supervisor: supervisor, useRosetta: useRosetta)
+        let managed = await supervisor.runningProcesses(forBottle: bottle.id)
+        // Wine normally keeps an idle server alive for three seconds (e.g. after provisioning).
+        let idle = managed.isEmpty ? try await registry.waitForIdle(seconds: 4) : false
+        if !idle {
+            guard preparedDisplays[prefix] == display else { throw RetinaScaleError.restartSession }
+            return
+        }
+        preparedDisplays.removeValue(forKey: prefix)
+        let scale = RetinaScale(snapshotURL: bottle.path.appendingPathComponent(".licour-retina-dpi-\(bottle.id.uuidString).json"))
+        try await scale.prepare(enabled: display.compensate, read: registry.readDPI, apply: registry.applyDPI)
+        await coldRegistryWork()
+        try await registry.write(RetinaMode.regArguments(enabled: display.retina))
+        // The helpers briefly start Wine. Let that session exit naturally before launching Steam.
+        guard try await registry.waitForIdle(seconds: 8) else { throw RetinaScaleError.restartSession }
+        preparedDisplays[prefix] = display
     }
 
     /// Writes a game recipe's DLL overrides to `HKCU\Software\Wine\AppDefaults\<exe>\DllOverrides`.

@@ -42,6 +42,7 @@ struct RetinaScale {
     private struct Snapshot: Codable {
         // Encode absence explicitly, so a malformed marker cannot be mistaken for absence.
         let previous: RetinaDPIReadingSnapshot
+        let verified: Bool
     }
 
     private enum RetinaDPIReadingSnapshot: Codable {
@@ -69,14 +70,22 @@ struct RetinaScale {
             snapshot = nil
         }
         if enabled {
-            // Do not reapply over a user edit while we own a snapshot.
-            guard snapshot == nil else { return }
+            if let snapshot {
+                // Never reapply over a user edit after a successful application. When the
+                // previous attempt was interrupted, confirm its result instead of retrying.
+                if !snapshot.verified {
+                    guard try await read() == .dword(Self.dpi) else { throw RetinaScaleError.registryUnavailable }
+                    try store(Snapshot(previous: snapshot.previous, verified: true))
+                }
+                return
+            }
             let previous = try await read().value()
             guard previous != Self.dpi else { return }
-            let marker = Snapshot(previous: previous.map(RetinaDPIReadingSnapshot.dword) ?? .absent)
-            try JSONEncoder().encode(marker).write(to: snapshotURL, options: .atomic)
+            let prior = previous.map(RetinaDPIReadingSnapshot.dword) ?? .absent
+            try store(Snapshot(previous: prior, verified: false))
             try await apply(.write(Self.dpi))
             guard try await read() == .dword(Self.dpi) else { throw RetinaScaleError.registryUnavailable }
+            try store(Snapshot(previous: prior, verified: true))
         } else if let snapshot {
             let previous = snapshot.previous.value
             let current = try await read().value()
@@ -87,5 +96,9 @@ struct RetinaScale {
             }
             try FileManager.default.removeItem(at: snapshotURL)
         }
+    }
+
+    private func store(_ snapshot: Snapshot) throws {
+        try JSONEncoder().encode(snapshot).write(to: snapshotURL, options: .atomic)
     }
 }

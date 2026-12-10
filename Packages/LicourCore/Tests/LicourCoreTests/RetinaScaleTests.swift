@@ -60,4 +60,18 @@ struct RetinaScaleTests {
         #expect(retinaDPIRestore(previous: 120, applied: 192, current: 144) == .unchanged)
         #expect(retinaDPIRestore(previous: 120, applied: 192, current: nil) == .unchanged)
     }
+
+    @Test func failedApplicationDoesNotSilentlyBecomeSuccessOnNextLaunch() async throws {
+        let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: snapshot) }
+        let scale = RetinaScale(snapshotURL: snapshot)
+        for _ in 0..<2 {
+            await #expect(throws: RetinaScaleError.registryUnavailable) {
+                try await scale.prepare(enabled: true, read: { .dword(120) }, apply: { _ in })
+            }
+            #expect(FileManager.default.fileExists(atPath: snapshot.path))
+        }
+        try await scale.prepare(enabled: false, read: { .dword(120) }, apply: { _ in Issue.record("Unexpected registry write") })
+        #expect(!FileManager.default.fileExists(atPath: snapshot.path))
+    }
 }
