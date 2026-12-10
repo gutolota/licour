@@ -151,7 +151,7 @@ licour engine download <catalog-id> [--engine <target-engine-id>] [--path <recip
 
 licour bottle list | show <id> | create <name> [--recipe <id>] [--engine <id>] [--dir <path>]
 licour bottle set-engine <bottle> <engine-id>
-licour bottle delete <bottle> [--delete-files]
+licour bottle delete <bottle>  # removes the index entry only; files are kept
 
 licour steam install [--name <bottle>] [--engine <id>] [--dir <path>] [--installer <local-exe>]
 licour steam games [--bottle <bottle>]

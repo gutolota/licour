@@ -199,6 +199,8 @@ struct ContentView: View {
                         LibraryView(appState: appState)
                     case .bottles:
                         BottlesView(appState: appState)
+                    case .storage:
+                        StorageView(appState: appState)
                     case .engines:
                         EnginesView(appState: appState)
                     case .diagnostics:
@@ -264,6 +266,7 @@ struct ContentView: View {
         switch section {
         case .library: return appState.installedGames.isEmpty ? nil : appState.installedGames.count
         case .bottles: return appState.bottleStatuses.isEmpty ? nil : appState.bottleStatuses.count
+        case .storage: return nil
         case .engines: return appState.installedEngines.isEmpty ? nil : appState.installedEngines.count
         case .diagnostics: return appState.runningProcesses.isEmpty ? nil : appState.runningProcesses.count
         }

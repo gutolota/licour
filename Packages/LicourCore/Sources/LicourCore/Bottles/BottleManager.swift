@@ -7,6 +7,7 @@ public enum BottleManagerError: Error, LocalizedError, Sendable {
     case bottleNotFound(String)
     case directoryAlreadyContainsBottle(URL)
     case externalLocationUnavailable(URL)
+    case bottleBusy(URL)
 
     public var errorDescription: String? {
         switch self {
@@ -20,6 +21,8 @@ public enum BottleManagerError: Error, LocalizedError, Sendable {
             return "Directory already contains a Licour bottle: \(url.path)"
         case .externalLocationUnavailable(let url):
             return "Bottle directory is not accessible on disk (SSD unmounted?): \(url.path)"
+        case .bottleBusy(let url):
+            return "Close Steam, games, and other Wine processes before moving this bottle to Trash: \(url.path)"
         }
     }
 }
@@ -56,9 +59,32 @@ public struct BottleStatus: Sendable, Equatable, Identifiable {
 public actor BottleManager {
     public static let metadataFilename = "licour-bottle.json"
     public let paths: LicourPaths
+    private let trash: @Sendable (URL) throws -> Void
+    private let wineIsIdle: @Sendable () -> Bool
 
     public init(paths: LicourPaths = LicourPaths()) {
+        self.init(paths: paths, trash: { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
+                  wineIsIdle: Self.noWineServersRunning)
+    }
+
+    init(paths: LicourPaths, trash: @escaping @Sendable (URL) throws -> Void,
+         wineIsIdle: @escaping @Sendable () -> Bool = { true }) {
         self.paths = paths
+        self.trash = trash
+        self.wineIsIdle = wineIsIdle
+    }
+
+    /// A wineserver can outlive the monitored launcher or belong to another Licour instance.
+    /// If we cannot establish that Wine is idle, do not move the directory.
+    private static func noWineServersRunning() -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        process.arguments = ["-i", "wineserver"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return false }
+        process.waitUntilExit()
+        return process.terminationReason == .exit && process.terminationStatus == 1
     }
 
     // MARK: - Queries
@@ -205,21 +231,41 @@ public actor BottleManager {
         return updated
     }
 
-    public func deleteBottle(id: UUID, removeFiles: Bool) throws {
+    public func unregisterBottle(id: UUID) throws {
+        try removeBottle(id: id, trashExpectedPath: nil)
+    }
+
+    func trashBottle(id: UUID, expectedPath: URL) throws {
+        try removeBottle(id: id, trashExpectedPath: expectedPath)
+    }
+
+    private func removeBottle(id: UUID, trashExpectedPath: URL?) throws {
         var index = try loadIndex()
         guard let idx = index.firstIndex(where: { $0.id == id }) else {
             throw BottleManagerError.bottleNotFound(id.uuidString)
         }
 
-        let entry = index.remove(at: idx)
-        try saveIndex(index)
-
-        if removeFiles {
-            let fm = FileManager.default
-            if fm.fileExists(atPath: entry.path.path) {
-                try fm.removeItem(at: entry.path)
+        let entry = index[idx]
+        if let trashExpectedPath {
+            let targetComponents = entry.path.pathComponents
+            let protected = [paths.baseDirectory, FileManager.default.homeDirectoryForCurrentUser]
+                + index.filter { $0.id != id }.map(\.path)
+            guard entry.path.path == trashExpectedPath.path, entry.path.path != "/",
+                  !protected.contains(where: { $0.pathComponents.starts(with: targetComponents) }),
+                  try CleanupService.isSafeDirectory(entry.path) else {
+                throw CleanupError.unsafePath(entry.path)
             }
+            let metadata = entry.path.appendingPathComponent(Self.metadataFilename)
+            let attrs = try FileManager.default.attributesOfItem(atPath: metadata.path)
+            guard attrs[.type] as? FileAttributeType == .typeRegular,
+                  try decodeBottle(at: metadata).id == id else {
+                throw CleanupError.unsafePath(entry.path)
+            }
+            guard wineIsIdle() else { throw BottleManagerError.bottleBusy(entry.path) }
+            try trash(entry.path)
         }
+        index.remove(at: idx)
+        try saveIndex(index)
     }
 
     // MARK: - Persistence Helpers

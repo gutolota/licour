@@ -193,6 +193,16 @@ public actor SteamIntegrationService {
         )
     }
 
+    /// Opens Steam's uninstall confirmation in the game's own bottle. Licour leaves files untouched.
+    @discardableResult
+    public func uninstallGame(_ game: InstalledGame, useRosetta: Bool = true) async throws -> ManagedProcessInfo {
+        guard let bottle = try await bottleManager.bottle(idOrName: game.bottleID.uuidString),
+              bottle.path.path == game.bottlePath.path else {
+            throw BottleManagerError.bottleNotFound(game.bottleID.uuidString)
+        }
+        return try await launchSteam(in: bottle, extraArguments: ["steam://uninstall/\(game.manifest.appID)"], useRosetta: useRosetta)
+    }
+
     /// Launches a discovered Steam game, automatically applying its `GameRecipe` and SteamAppId env vars.
     @discardableResult
     public func launchGame(

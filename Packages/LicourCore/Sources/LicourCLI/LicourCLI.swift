@@ -73,7 +73,7 @@ struct LicourCLIMain {
           licour bottle create <name> [--recipe <id>] [--engine <id>] [--dir <custom-path>]
           licour bottle show <id-or-name>
           licour bottle set-engine <bottle-id-or-name> <engine-id>
-          licour bottle delete <id-or-name> [--delete-files]
+          licour bottle delete <id-or-name>   # remove from index only
 
           licour launch <bottle-id-or-name> <executable> [--game-appid <appid>] [--no-rosetta] [-- <args...>]
           licour version
@@ -690,16 +690,19 @@ struct LicourCLIMain {
             case "delete":
                 let pos = positionalArgs(in: subArgs, valueFlags: [])
                 guard let idOrName = pos.first else {
-                    fputs("Usage: licour bottle delete <id-or-name> [--delete-files]\n", stderr)
+                    fputs("Usage: licour bottle delete <id-or-name>\n", stderr)
                     return 1
                 }
                 guard let bottle = try await manager.bottle(idOrName: idOrName) else {
                     fputs("Bottle '\(idOrName)' not found.\n", stderr)
                     return 1
                 }
-                let removeFiles = subArgs.contains("--delete-files")
-                try await manager.deleteBottle(id: bottle.id, removeFiles: removeFiles)
-                print("Bottle '\(bottle.name)' removed (files deleted: \(removeFiles)).")
+                guard subArgs.count == 2 else {
+                    fputs("The CLI only removes bottles from the index. Use Move Bottle to Trash in Licour to move the files.\n", stderr)
+                    return 1
+                }
+                try await manager.unregisterBottle(id: bottle.id)
+                print("Bottle '\(bottle.name)' removed from the index. Files were kept.")
                 return 0
 
             default:

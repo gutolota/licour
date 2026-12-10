@@ -168,6 +168,40 @@ struct SteamIntegrationTests {
         #expect(!postDispatchLogs.contains { $0.contains("gameoverlayrenderer") })
     }
 
+    @Test func uninstallDispatchesToExactBottleAndLeavesFilesAlone() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let paths = LicourPaths(baseDirectory: root)
+        let manager = BottleManager(paths: paths)
+        let engines = EngineManager(paths: paths)
+        let supervisor = WineProcessSupervisor(paths: paths)
+        let steam = SteamIntegrationService(paths: paths, engineManager: engines, bottleManager: manager, supervisor: supervisor)
+        let engine = try await makeFakeWineEngine(in: root, engineManager: engines)
+        let decoy = try await manager.createBottle(name: "A Decoy", engineID: engine.id)
+        let target = try await manager.createBottle(name: "Z Target", engineID: engine.id)
+        let manifest = Data(#""AppState" { "appid" "42" "name" "Test" "installdir" "Test" }"#.utf8)
+        for bottle in [decoy, target] {
+            let apps = bottle.defaultSteamDirectoryURL.appendingPathComponent("steamapps")
+            try fm.createDirectory(at: apps.appendingPathComponent("common/Test"), withIntermediateDirectories: true)
+            try Data().write(to: steam.steamExecutableURL(in: bottle))
+            try manifest.write(to: apps.appendingPathComponent("appmanifest_42.acf"))
+            try Data([1]).write(to: apps.appendingPathComponent("common/Test/shortcut.lnk"))
+        }
+        let game = try #require(GameLibraryService().scanGames(in: target).first)
+        let process = try await steam.uninstallGame(game, useRosetta: false)
+        #expect(process.bottleID == target.id)
+        #expect(await supervisor.waitForExit(processID: process.id, timeoutSeconds: 5) == 0)
+        let logs = await supervisor.recentLogs(forBottle: target.id).map(\.message)
+        #expect(logs.contains("STEAM_ARGS:steam://uninstall/42"))
+        #expect(await supervisor.recentLogs(forBottle: decoy.id).isEmpty)
+        for bottle in [decoy, target] {
+            let apps = bottle.defaultSteamDirectoryURL.appendingPathComponent("steamapps")
+            #expect(try Data(contentsOf: apps.appendingPathComponent("appmanifest_42.acf")) == manifest)
+            #expect(try Data(contentsOf: apps.appendingPathComponent("common/Test/shortcut.lnk")) == Data([1]))
+        }
+    }
+
     @Test
     func auditFixesConfigureD3DMetalWineDLLPathAndRejectDXMTInDownloadAndInstall() async throws {
         let fm = FileManager.default

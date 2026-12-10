@@ -60,9 +60,71 @@ struct BottleManagerTests {
         let externalStatus = try #require(afterUnmount.first { $0.bottle.id == externalBottle.id })
         #expect(!externalStatus.isAccessibleOnDisk)
 
-        // Delete Steam bottle keeping files vs removing files
-        try await reloaded.deleteBottle(id: steamBottle.id, removeFiles: true)
-        #expect(!fm.fileExists(atPath: steamBottle.path.path))
+        // Removing from the index does not remove any files.
+        try await reloaded.unregisterBottle(id: steamBottle.id)
+        #expect(fm.fileExists(atPath: steamBottle.path.path))
         #expect(try await reloaded.listBottles().count == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func trashUpdatesIndexOnlyAfterSuccess(shouldFail: Bool) async throws {
+        let temp = NSTemporaryDirectory()
+        let root = URL(fileURLWithPath: temp.hasPrefix("/var/") ? "/private" + temp : temp)
+            .appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = LicourPaths(baseDirectory: root)
+        let destination = root.appendingPathComponent("test-trash")
+        let manager = BottleManager(paths: paths, trash: { url in
+            if shouldFail { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.moveItem(at: url, to: destination)
+        })
+        let bottle = try await manager.createBottle(name: "Example")
+        let sentinel = bottle.path.appendingPathComponent("save.dat")
+        try Data([1]).write(to: sentinel)
+        let supervisor = WineProcessSupervisor(paths: paths)
+        if shouldFail {
+            await #expect(throws: CocoaError.self) {
+                try await supervisor.trashBottle(id: bottle.id, expectedPath: bottle.path, manager: manager)
+            }
+            #expect(try Data(contentsOf: sentinel) == Data([1]))
+        } else {
+            try await supervisor.trashBottle(id: bottle.id, expectedPath: bottle.path, manager: manager)
+            #expect(try Data(contentsOf: destination.appendingPathComponent("save.dat")) == Data([1]))
+        }
+        #expect(try await BottleManager(paths: paths).listBottles().contains { $0.id == bottle.id } == shouldFail)
+    }
+
+    @Test func refusesTrashWhenWineActivityCannotBeRuledOut() async throws {
+        let temp = NSTemporaryDirectory()
+        let root = URL(fileURLWithPath: temp.hasPrefix("/var/") ? "/private" + temp : temp)
+            .appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = LicourPaths(baseDirectory: root)
+        let manager = BottleManager(paths: paths, trash: { _ in Issue.record("Trash called with Wine still active") }, wineIsIdle: { false })
+        let bottle = try await manager.createBottle(name: "Unsupervised")
+        let supervisor = WineProcessSupervisor(paths: paths)
+        await #expect(throws: BottleManagerError.self) {
+            try await supervisor.trashBottle(id: bottle.id, expectedPath: bottle.path, manager: manager)
+        }
+        #expect(try await manager.listBottles().contains { $0.id == bottle.id })
+    }
+
+    @Test func refusesToTrashActiveBottle() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = LicourPaths(baseDirectory: root)
+        let manager = BottleManager(paths: paths, trash: { _ in Issue.record("Trash called for active bottle") })
+        let bottle = try await manager.createBottle(name: "Active")
+        let supervisor = WineProcessSupervisor(paths: paths)
+        let engine = InstalledEngine(id: "fake", name: "Fake", version: "1", kind: .wineCX,
+                                     source: .localImport, rootURL: root, wineBinaryURL: URL(fileURLWithPath: "/bin/sleep"))
+        let process = try await supervisor.launch(LaunchRequest(bottle: bottle, engine: engine, executable: "10", useRosetta: false))
+        await #expect(throws: BottleManagerError.self) {
+            try await supervisor.trashBottle(id: bottle.id, expectedPath: bottle.path, manager: manager)
+        }
+        #expect(await supervisor.runningProcesses(forBottle: bottle.id).contains { $0.id == process.id })
+        _ = await supervisor.terminateProcess(id: process.id, force: true)
+        _ = await supervisor.waitForExit(processID: process.id, timeoutSeconds: 5)
+        #expect(try await manager.listBottles().count == 1)
     }
 }

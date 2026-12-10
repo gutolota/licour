@@ -209,6 +209,10 @@ struct LibraryView: View {
                                         Task { await appState.launchSteamClient(for: status.bottle) }
                                     }
                                 }
+                                Divider()
+                                Button("Uninstall in Steam…", role: .destructive) {
+                                    Task { await appState.uninstallGame(game) }
+                                }
                             }
                             .menuStyle(.borderlessButton)
                             .fixedSize()

@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
     case library = "Library"
     case bottles = "Bottles"
+    case storage = "Storage"
     case engines = "Engines"
     case diagnostics = "Diagnostics"
 
@@ -16,6 +17,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .library: return "square.grid.2x2"
         case .bottles: return "cylinder.split.1x2"
+        case .storage: return "internaldrive"
         case .engines: return "cpu"
         case .diagnostics: return "stethoscope"
         }
@@ -61,6 +63,13 @@ public final class LicourAppState {
     public var customBottleDirectory: URL?
     public var initializePrefixOnCreate: Bool = true
     public var selectedBottleID: UUID?
+    var bottlePendingTrash: Bottle?
+    var showTrashConfirmation = false
+
+    // Storage state
+    var bottleSizes: [UUID: Int64] = [:]
+    var cacheSizes: [CleanupCache: Int64] = [:]
+    var isScanningStorage = false
 
     // Engines state
     public var selectedDXMTTargetEngineID: String = ""
@@ -356,6 +365,16 @@ public final class LicourAppState {
         }
     }
 
+    public func uninstallGame(_ game: InstalledGame) async {
+        do {
+            try await steamService.uninstallGame(game)
+            statusMessage = String(localized: "Confirm the uninstall in Steam, then refresh the Library.")
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription.forDisplay
+        }
+    }
+
     public func launchSteamClient(for bottle: Bottle) async {
         do {
             let info = try await steamService.launchSteam(in: bottle)
@@ -529,12 +548,20 @@ public final class LicourAppState {
         }
     }
 
-    public func removeBottle(_ bottle: Bottle, deleteFiles: Bool) async {
+    public func removeBottle(_ bottle: Bottle, moveToTrash: Bool) async {
         do {
-            try await bottleManager.deleteBottle(id: bottle.id, removeFiles: deleteFiles)
-            statusMessage = String(localized: "Bottle '\(bottle.name)' removed.")
+            if moveToTrash {
+                try await supervisor.trashBottle(id: bottle.id, expectedPath: bottle.path, manager: bottleManager)
+                statusMessage = String(localized: "Bottle '\(bottle.name)' moved to Trash.")
+            } else {
+                try await bottleManager.unregisterBottle(id: bottle.id)
+                statusMessage = String(localized: "Bottle '\(bottle.name)' removed.")
+            }
+            if selectedBottleID == bottle.id { selectedBottleID = nil }
             lastError = nil
             await refreshRuntimeState()
+        } catch BottleManagerError.bottleBusy {
+            lastError = String(localized: "Quit Steam, games, and other Wine apps before moving this bottle to Trash. Licour won’t move it while a Wine server is running.")
         } catch {
             lastError = error.localizedDescription.forDisplay
         }

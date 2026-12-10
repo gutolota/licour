@@ -37,6 +37,7 @@ public actor WineProcessSupervisor {
     }
 
     private var activeProcesses: [UUID: ActiveProcessRecord] = [:]
+    private var trashingBottles: Set<UUID> = []
     private var completedExitCodes: [UUID: Int32] = [:]
     private var logBuffer: [ProcessLogEntry] = []
     private var streamSubscribers: [UUID: AsyncStream<ProcessLogEntry>.Continuation] = [:]
@@ -182,6 +183,9 @@ public actor WineProcessSupervisor {
 
     /// Launches a process inside the requested bottle and engine without blocking on exit.
     public func launch(_ request: LaunchRequest) throws -> ManagedProcessInfo {
+        guard !trashingBottles.contains(request.bottle.id) else {
+            throw BottleManagerError.bottleBusy(request.bottle.path)
+        }
         let fm = FileManager.default
         guard fm.isExecutableFile(atPath: request.engine.wineBinaryURL.path) else {
             throw WineProcessSupervisorError.wineBinaryMissing(request.engine.wineBinaryURL)
@@ -386,6 +390,14 @@ public actor WineProcessSupervisor {
         }
         let signal: Int32 = force ? SIGKILL : SIGTERM
         return Darwin.kill(record.info.pid, signal) == 0
+    }
+
+    public func trashBottle(id: UUID, expectedPath: URL, manager: BottleManager) async throws {
+        guard runningProcesses(forBottle: id).isEmpty, trashingBottles.insert(id).inserted else {
+            throw BottleManagerError.bottleBusy(expectedPath)
+        }
+        defer { trashingBottles.remove(id) }
+        try await manager.trashBottle(id: id, expectedPath: expectedPath)
     }
 
     /// Runs `wineserver -k` cleanly against a bottle's `WINEPREFIX`.

@@ -15,6 +15,14 @@ struct BottlesView: View {
             .padding(24)
         }
         .navigationTitle("Bottles")
+        .alert("Move this bottle to Trash?", isPresented: $appState.showTrashConfirmation, presenting: appState.bottlePendingTrash) { bottle in
+            Button("Move to Trash", role: .destructive) {
+                Task { await appState.removeBottle(bottle, moveToTrash: true) }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: { bottle in
+            Text("The entire folder at \(bottle.path.path) will move to Trash, including local saves, installed games, and Steam login data. Close all Wine apps in this bottle first. Emptying Trash makes this permanent.")
+        }
         .toolbar {
             ToolbarItem {
                 Button("Refresh", systemImage: "arrow.clockwise") {
@@ -242,11 +250,13 @@ struct BottlesView: View {
 
                         Menu("Remove") {
                             Button("Remove from Licour Index Only") {
-                                Task { await appState.removeBottle(bottle, deleteFiles: false) }
+                                Task { await appState.removeBottle(bottle, moveToTrash: false) }
                             }
-                            Button("Delete Bottle and Files from Disk", role: .destructive) {
-                                Task { await appState.removeBottle(bottle, deleteFiles: true) }
+                            Button("Move Bottle to Trash…", role: .destructive) {
+                                appState.bottlePendingTrash = bottle
+                                appState.showTrashConfirmation = true
                             }
+                            .disabled(appState.runningProcesses.contains { $0.bottleID == bottle.id } || appState.isBusy)
                         }
                     }
                 }
