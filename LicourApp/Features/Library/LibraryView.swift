@@ -3,6 +3,12 @@ import LicourCore
 
 struct LibraryView: View {
     @Bindable var appState: LicourAppState
+    private var artworkService: State<GameArtworkService>
+
+    init(appState: LicourAppState) {
+        self.appState = appState
+        artworkService = State(initialValue: GameArtworkService(paths: appState.paths))
+    }
 
     var body: some View {
         ScrollView {
@@ -162,7 +168,9 @@ struct LibraryView: View {
                 }
             } else {
                 ForEach(appState.filteredGames) { game in
-                    GroupBox {
+                    let steamDirectory = appState.bottleStatuses.first { $0.bottle.id == game.bottleID }
+                        .map { appState.steamService.steamExecutableURL(in: $0.bottle).deletingLastPathComponent() }
+                    GameArtworkCard(appID: game.manifest.appID, steamDirectory: steamDirectory, service: artworkService.wrappedValue) {
                         HStack(alignment: .center, spacing: 12) {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 8) {
