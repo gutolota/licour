@@ -64,17 +64,17 @@ public struct SystemDoctor: Sendable {
         #if arch(arm64)
         return DoctorCheckResult(
             id: "architecture",
-            title: "Arquitetura Apple Silicon",
+            title: "Apple Silicon architecture",
             status: .pass,
-            summary: "Host executando nativamente em arm64 (Apple Silicon)."
+            summary: "Host running natively on arm64 (Apple Silicon)."
         )
         #else
         return DoctorCheckResult(
             id: "architecture",
-            title: "Arquitetura Apple Silicon",
+            title: "Apple Silicon architecture",
             status: .fail,
-            summary: "Arquitetura não suportada como alvo principal (esperado arm64).",
-            remediation: "O Licour v0.1 tem como alvo Macs Apple Silicon (M1 ou superior)."
+            summary: "Unsupported primary target architecture (expected arm64).",
+            remediation: "Licour v0.1 targets Apple Silicon Macs (M1 or later)."
         )
         #endif
     }
@@ -85,17 +85,17 @@ public struct SystemDoctor: Sendable {
         if version.majorVersion >= 14 {
             return DoctorCheckResult(
                 id: "macos-version",
-                title: "Versão do macOS",
+                title: "macOS version",
                 status: .pass,
-                summary: "macOS \(versionText) detectado (mínimo recomendado: 14.0+)."
+                summary: "macOS \(versionText) detected (recommended minimum: 14.0+)."
             )
         }
         return DoctorCheckResult(
             id: "macos-version",
-            title: "Versão do macOS",
+            title: "macOS version",
             status: .fail,
-            summary: "macOS \(versionText) está abaixo do requisito mínimo 14.0.",
-            remediation: "Atualize o sistema para macOS 14 Sonoma ou mais recente."
+            summary: "macOS \(versionText) is below the 14.0 minimum requirement.",
+            remediation: "Update to macOS 14 Sonoma or later."
         )
     }
 
@@ -114,23 +114,23 @@ public struct SystemDoctor: Sendable {
                     id: "rosetta2",
                     title: "Rosetta 2",
                     status: .pass,
-                    summary: "Rosetta 2 ativa e operacional (arch -x86_64 OK)."
+                    summary: "Rosetta 2 active and working (arch -x86_64 OK)."
                 )
             }
             return DoctorCheckResult(
                 id: "rosetta2",
                 title: "Rosetta 2",
                 status: .fail,
-                summary: "Rosetta 2 não respondeu com sucesso (código \(process.terminationStatus)).",
-                remediation: "Instale com: softwareupdate --install-rosetta --agree-to-license"
+                summary: "Rosetta 2 did not respond successfully (code \(process.terminationStatus)).",
+                remediation: "Install with: softwareupdate --install-rosetta --agree-to-license"
             )
         } catch {
             return DoctorCheckResult(
                 id: "rosetta2",
                 title: "Rosetta 2",
                 status: .fail,
-                summary: "Erro ao verificar Rosetta 2: \(error.localizedDescription)",
-                remediation: "Instale com: softwareupdate --install-rosetta --agree-to-license"
+                summary: "Error checking Rosetta 2: \(error.localizedDescription)",
+                remediation: "Install with: softwareupdate --install-rosetta --agree-to-license"
             )
         }
     }
@@ -150,19 +150,19 @@ public struct SystemDoctor: Sendable {
         if missing.isEmpty {
             return DoctorCheckResult(
                 id: "cli-tools",
-                title: "Ferramentas de Sistema",
+                title: "System tools",
                 status: .pass,
-                summary: "tar, curl e xz (\(xzFound ?? "xz")) disponíveis."
+                summary: "tar, curl and xz (\(xzFound ?? "xz")) available."
             )
         }
 
         let status: DoctorCheckStatus = (missing == ["xz"]) ? .warning : .fail
         return DoctorCheckResult(
             id: "cli-tools",
-            title: "Ferramentas de Sistema",
+            title: "System tools",
             status: status,
-            summary: "Ferramentas ausentes: \(missing.joined(separator: ", ")).",
-            remediation: missing.contains("xz") ? "Instale xz via Homebrew: brew install xz" : nil
+            summary: "Missing tools: \(missing.joined(separator: ", ")).",
+            remediation: missing.contains("xz") ? "Install xz via Homebrew: brew install xz" : nil
         )
     }
 
@@ -201,18 +201,18 @@ public struct SystemDoctor: Sendable {
         if detected.isEmpty {
             return DoctorCheckResult(
                 id: "local-layers",
-                title: "Camadas Locais Detectadas",
+                title: "Detected local layers",
                 status: .warning,
-                summary: "Nenhuma instalação local de Sikarugir, CrossOver ou GPTK/D3DMetal detectada (opcional).",
-                remediation: "Na Fase 2 o Licour baixará WineCX + DXMT automaticamente e permitirá importar D3DMetal manualmente."
+                summary: "No local Sikarugir, CrossOver or GPTK/D3DMetal installation detected (optional).",
+                remediation: "In Phase 2 Licour will download WineCX + DXMT automatically and allow importing D3DMetal manually."
             )
         }
 
         return DoctorCheckResult(
             id: "local-layers",
-            title: "Camadas Locais Detectadas",
+            title: "Detected local layers",
             status: .pass,
-            summary: "Detectado: \(detected.joined(separator: ", "))."
+            summary: "Detected: \(detected.joined(separator: ", "))."
         )
     }
 }

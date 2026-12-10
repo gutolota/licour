@@ -25,5 +25,5 @@
     "WINEMSYNC": "1"
   },
   "dllOverrides": {},
-  "notes": "Configura uma bottle Windows 10 x64 com DXMT (D3D11 para Metal) e MSync para reduzir travamentos de threads. A aceleração de GPU do CEF da Steam e DirectWrite são desativados por padrão para evitar janelas pretas ou crashes do steamwebhelper sob WineCX."
+  "notes": "Sets up a Windows 10 x64 bottle with DXMT (D3D11 to Metal) and MSync to reduce thread stalls. Steam's CEF GPU acceleration and DirectWrite are disabled by default to avoid black windows or steamwebhelper crashes under WineCX."
 }

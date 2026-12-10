@@ -9,7 +9,7 @@
       "kind": "wineCX",
       "githubRepo": "Sikarugir-App/Engines",
       "assetPattern": "^WS12WineSikarugir11.*\\.tar\\.xz$",
-      "notes": "Recomendado para macOS 15.4+ / 26+ / 27+: corrige sysctl net.inet.tcp.pcblist exigido pelo WebUITransport da Steam."
+      "notes": "Recommended for macOS 15.4+ / 26+ / 27+: fixes the net.inet.tcp.pcblist sysctl required by Steam's WebUITransport."
     },
     {
       "id": "winecx-sikarugir-latest",
@@ -19,7 +19,7 @@
       "kind": "wineCX",
       "githubRepo": "Sikarugir-App/Engines",
       "assetPattern": "^WS12WineCX24.*\\.tar\\.xz$",
-      "notes": "Engine baseado no código WineCX (CrossOver) mantido pela comunidade Sikarugir. Caso o download direto exija escolha manual de release ou formato .tar.7z, use `licour engine import <arquivo>`."
+      "notes": "Engine based on the WineCX (CrossOver) source, maintained by the Sikarugir community. If the direct download needs a manual release choice or a .tar.7z archive, use `licour engine import <file>`."
     },
     {
       "id": "wine-gcenx-macos",
@@ -29,7 +29,7 @@
       "kind": "wineUpstream",
       "githubRepo": "Gcenx/macOS_Wine_builds",
       "assetPattern": "^wine-(staging|devel)-.*-(macos-x64|osx64)\\.tar\\.xz$",
-      "notes": "Builds macOS upstream mantidos por Gcenx. Útil como engine alternativo ou fallback para testes."
+      "notes": "Upstream macOS builds maintained by Gcenx. Useful as an alternative engine or as a fallback for testing."
     },
     {
       "id": "dxmt-latest",
@@ -39,7 +39,7 @@
       "kind": "custom",
       "githubRepo": "3Shain/dxmt",
       "assetPattern": "dxmt-.*\\.tar\\.gz$",
-      "notes": "Camada open-source de tradução Direct3D 10/11 para Apple Metal. Instalável dentro de qualquer engine WineCX via `licour engine install-dxmt`."
+      "notes": "Open-source Direct3D 10/11 to Apple Metal translation layer. Can be installed into any WineCX engine with `licour engine install-dxmt`."
     }
   ]
 }

@@ -10,11 +10,11 @@ public enum ProvisioningStep: String, Sendable, Equatable {
 
     public var localizedDescription: String {
         switch self {
-        case .creatingBottle: return "Criando estrutura da bottle..."
-        case .initializingPrefix: return "Inicializando prefixo Wine (wineboot -u)..."
-        case .downloadingInstaller: return "Baixando instalador..."
-        case .runningInstaller: return "Executando instalador na bottle..."
-        case .completed: return "Provisionamento concluído."
+        case .creatingBottle: return "Creating bottle structure..."
+        case .initializingPrefix: return "Initializing Wine prefix (wineboot -u)..."
+        case .downloadingInstaller: return "Downloading installer..."
+        case .runningInstaller: return "Running installer in bottle..."
+        case .completed: return "Provisioning complete."
         }
     }
 }
@@ -29,13 +29,13 @@ public enum RecipeEngineError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .prefixInitializationFailed(let code):
-            return "Falha ao inicializar prefixo Wine com wineboot -u (código \(code.map(String.init) ?? "timeout"))."
+            return "Failed to initialize Wine prefix with wineboot -u (code \(code.map(String.init) ?? "timeout"))."
         case .installerDownloadFailed(let status, let url):
-            return "Falha ao baixar instalador (HTTP \(status)): \(url.absoluteString)"
+            return "Failed to download installer (HTTP \(status)): \(url.absoluteString)"
         case .installerExecutionFailed(let code):
-            return "Instalador encerrou com erro (código \(code.map(String.init) ?? "timeout"))."
+            return "Installer exited with an error (code \(code.map(String.init) ?? "timeout"))."
         case .localInstallerNotFound(let url):
-            return "Instalador local não encontrado: \(url.path)"
+            return "Local installer not found: \(url.path)"
         }
     }
 }

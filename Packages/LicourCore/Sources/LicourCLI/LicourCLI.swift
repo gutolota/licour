@@ -37,7 +37,7 @@ struct LicourCLIMain {
         case "launch":
             return await runLaunch(args: rest)
         default:
-            fputs("Comando desconhecido: \(command)\n", stderr)
+            fputs("Unknown command: \(command)\n", stderr)
             printHelp()
             return 1
         }
@@ -49,7 +49,7 @@ struct LicourCLIMain {
         print("""
         Licour CLI v\(licourVersion)
 
-        Uso:
+        Usage:
           licour doctor [--json]
           licour recipes list [--path <dir>]
           licour recipes show <id> [--path <dir>]
@@ -138,8 +138,8 @@ struct LicourCLIMain {
             let icon: String
             switch check.status {
             case .pass: icon = "[OK]"
-            case .warning: icon = "[AVISO]"
-            case .fail: icon = "[FALHA]"
+            case .warning: icon = "[WARN]"
+            case .fail: icon = "[FAIL]"
             }
             print("\(icon) \(check.title): \(check.summary)")
             if let remediation = check.remediation {
@@ -160,37 +160,37 @@ struct LicourCLIMain {
         switch sub {
         case "list":
             guard let dir = resolveRecipesDirectory(from: subArgs) else {
-                fputs("Erro: diretório Recipes/ não encontrado. Use --path <dir>.\n", stderr)
+                fputs("Error: Recipes/ directory not found. Use --path <dir>.\n", stderr)
                 return 1
             }
             let store = RecipeStore(recipesDirectory: dir)
             do {
                 let bottles = try store.loadBottleRecipes()
                 let games = try store.loadGameRecipes()
-                print("Receitas em \(dir.path)\n")
+                print("Recipes in \(dir.path)\n")
                 print("Bottles (\(bottles.count)):")
                 for recipe in bottles {
                     print("  - \(recipe.id) | \(recipe.name) [\(recipe.windowsVersion.rawValue), \(recipe.graphicsBackend.rawValue), \(recipe.syncMode.rawValue)]")
                 }
                 print("\nGames (\(games.count)):")
                 for recipe in games {
-                    let appIDText = recipe.steamAppID.map { "AppID \($0)" } ?? "sem AppID"
+                    let appIDText = recipe.steamAppID.map { "AppID \($0)" } ?? "no AppID"
                     let overlayNote = recipe.disableSteamOverlay ? "overlay:disabled" : "overlay:default"
                     print("  - \(recipe.id) | \(recipe.name) (\(appIDText), \(overlayNote))")
                 }
                 return 0
             } catch {
-                fputs("Erro ao carregar receitas: \(error.localizedDescription)\n", stderr)
+                fputs("Error loading recipes: \(error.localizedDescription)\n", stderr)
                 return 1
             }
         case "show":
             let positional = positionalArgs(in: subArgs, valueFlags: ["--path"])
             guard let id = positional.first else {
-                fputs("Uso: licour recipes show <id> [--path <dir>]\n", stderr)
+                fputs("Usage: licour recipes show <id> [--path <dir>]\n", stderr)
                 return 1
             }
             guard let dir = resolveRecipesDirectory(from: subArgs) else {
-                fputs("Erro: diretório Recipes/ não encontrado. Use --path <dir>.\n", stderr)
+                fputs("Error: Recipes/ directory not found. Use --path <dir>.\n", stderr)
                 return 1
             }
             let store = RecipeStore(recipesDirectory: dir)
@@ -205,10 +205,10 @@ struct LicourCLIMain {
                     print(String(decoding: try encoder.encode(game), as: UTF8.self))
                     return 0
                 }
-                fputs("Receita '\(id)' não encontrada em \(dir.path).\n", stderr)
+                fputs("Recipe '\(id)' not found in \(dir.path).\n", stderr)
                 return 1
             } catch {
-                fputs("Erro: \(error.localizedDescription)\n", stderr)
+                fputs("Error: \(error.localizedDescription)\n", stderr)
                 return 1
             }
         default:
@@ -229,25 +229,25 @@ struct LicourCLIMain {
         switch sub {
         case "parse-url":
             guard let rawURL = subArgs.first, let url = URL(string: rawURL) else {
-                fputs("Uso: licour steam parse-url <steam://...>\n", stderr)
+                fputs("Usage: licour steam parse-url <steam://...>\n", stderr)
                 return 1
             }
             do {
                 let action = try SteamURLRouter.parse(url)
                 let launchArgs = SteamURLRouter.steamLaunchArguments(for: action, originalURL: url)
                 print("URL: \(url.absoluteString)")
-                print("Ação: \(action)")
-                print("Argumentos para steam.exe: \(launchArgs.joined(separator: " "))")
+                print("Action: \(action)")
+                print("Arguments for steam.exe: \(launchArgs.joined(separator: " "))")
                 return 0
             } catch {
-                fputs("Erro: \(error.localizedDescription)\n", stderr)
+                fputs("Error: \(error.localizedDescription)\n", stderr)
                 return 1
             }
 
         case "install":
             let recipesDir = resolveRecipesDirectory(from: subArgs)
             guard let dir = recipesDir else {
-                fputs("Erro: diretório Recipes/ não encontrado. Use --path <recipes-dir>.\n", stderr)
+                fputs("Error: Recipes/ directory not found. Use --path <recipes-dir>.\n", stderr)
                 return 1
             }
             let engineManager = EngineManager()
@@ -258,7 +258,7 @@ struct LicourCLIMain {
 
             do {
                 guard let steamRecipe = try RecipeStore(recipesDirectory: dir).bottleRecipe(id: "steam") else {
-                    fputs("Erro: receita 'steam' não encontrada em \(dir.path).\n", stderr)
+                    fputs("Error: recipe 'steam' not found in \(dir.path).\n", stderr)
                     return 1
                 }
                 let selectedEngine: InstalledEngine?
@@ -268,7 +268,7 @@ struct LicourCLIMain {
                     selectedEngine = try await engineManager.listEngines().first
                 }
                 guard let engine = selectedEngine else {
-                    fputs("Erro: nenhum engine instalado. Use `licour engine download` ou `licour engine import` primeiro.\n", stderr)
+                    fputs("Error: no engine installed. Run `licour engine download` or `licour engine import` first.\n", stderr)
                     return 1
                 }
                 let customName = optionValue("--name", in: subArgs)
@@ -286,10 +286,10 @@ struct LicourCLIMain {
                         print("[steam-install] \(step.localizedDescription)")
                     }
                 )
-                print("Bottle Steam provisionada: \(bottle.name) (\(bottle.id.uuidString)) -> \(bottle.path.path)")
+                print("Steam bottle provisioned: \(bottle.name) (\(bottle.id.uuidString)) -> \(bottle.path.path)")
                 return 0
             } catch {
-                fputs("Erro ao provisionar Steam: \(error.localizedDescription)\n", stderr)
+                fputs("Error provisioning Steam: \(error.localizedDescription)\n", stderr)
                 return 1
             }
 
@@ -301,7 +301,7 @@ struct LicourCLIMain {
                 let games: [InstalledGame]
                 if let bottleQuery = optionValue("--bottle", in: subArgs) {
                     guard let bottle = try await bottleManager.bottle(idOrName: bottleQuery) else {
-                        fputs("Bottle '\(bottleQuery)' não encontrada.\n", stderr)
+                        fputs("Bottle '\(bottleQuery)' not found.\n", stderr)
                         return 1
                     }
                     games = try libraryService.scanGames(in: bottle, recipeStore: recipeStore)
@@ -310,26 +310,26 @@ struct LicourCLIMain {
                 }
 
                 if games.isEmpty {
-                    print("Nenhum jogo Steam detectado.")
+                    print("No Steam games detected.")
                     return 0
                 }
-                print("Jogos Steam detectados (\(games.count)):")
+                print("Detected Steam games (\(games.count)):")
                 for game in games {
-                    let recipeTag = game.appliedRecipe.map { "receita:\($0.id)" } ?? "sem receita"
+                    let recipeTag = game.appliedRecipe.map { "recipe:\($0.id)" } ?? "no recipe"
                     let overlayTag = game.isSteamOverlayDisabled ? "overlay:off" : "overlay:on"
                     let exeName = libraryService.resolvePrimaryExecutable(for: game)?.lastPathComponent ?? "-"
                     print("  - [\(game.manifest.appID)] \(game.manifest.name) | bottle: \(game.bottleName) | \(recipeTag) | \(overlayTag) | exe: \(exeName)")
                 }
                 return 0
             } catch {
-                fputs("Erro ao escanear jogos Steam: \(error.localizedDescription)\n", stderr)
+                fputs("Error scanning Steam games: \(error.localizedDescription)\n", stderr)
                 return 1
             }
 
         case "launch":
             let pos = positionalArgs(in: subArgs, valueFlags: ["--bottle", "--path"])
             guard let appIDStr = pos.first, let appID = Int(appIDStr) else {
-                fputs("Uso: licour steam launch <appid> [--bottle <id-or-name>] [--via-steam] [--direct-exe] [--path <recipes-dir>] [--no-rosetta]\n", stderr)
+                fputs("Usage: licour steam launch <appid> [--bottle <id-or-name>] [--via-steam] [--direct-exe] [--path <recipes-dir>] [--no-rosetta]\n", stderr)
                 return 1
             }
             let bottleManager = BottleManager()
@@ -356,7 +356,7 @@ struct LicourCLIMain {
                 let candidates: [InstalledGame]
                 if let bottleQuery = optionValue("--bottle", in: subArgs) {
                     guard let bottle = try await bottleManager.bottle(idOrName: bottleQuery) else {
-                        fputs("Bottle '\(bottleQuery)' não encontrada.\n", stderr)
+                        fputs("Bottle '\(bottleQuery)' not found.\n", stderr)
                         return 1
                     }
                     candidates = try libraryService.scanGames(in: bottle, recipeStore: recipeStore)
@@ -365,7 +365,7 @@ struct LicourCLIMain {
                 }
 
                 guard let game = candidates.first(where: { $0.manifest.appID == appID }) else {
-                    fputs("Jogo AppID \(appID) não encontrado nas bottles acessíveis.\n", stderr)
+                    fputs("Game AppID \(appID) not found in accessible bottles.\n", stderr)
                     return 1
                 }
 
@@ -382,19 +382,19 @@ struct LicourCLIMain {
                     recipeStore: recipeStore,
                     useRosetta: useRosetta
                 )
-                print("Iniciado '\(game.manifest.name)' (PID \(info.pid)).")
+                print("Started '\(game.manifest.name)' (PID \(info.pid)).")
                 let exitCode = await supervisor.waitForExit(processID: info.id)
                 logTask.cancel()
                 return exitCode ?? 0
             } catch {
-                fputs("Erro ao iniciar jogo: \(error.localizedDescription)\n", stderr)
+                fputs("Error launching game: \(error.localizedDescription)\n", stderr)
                 return 1
             }
 
         case "open-url":
             let pos = positionalArgs(in: subArgs, valueFlags: ["--bottle", "--path"])
             guard let rawURL = pos.first, let url = URL(string: rawURL) else {
-                fputs("Uso: licour steam open-url <steam://...> [--bottle <id-or-name>] [--path <recipes-dir>] [--no-rosetta]\n", stderr)
+                fputs("Usage: licour steam open-url <steam://...> [--bottle <id-or-name>] [--path <recipes-dir>] [--no-rosetta]\n", stderr)
                 return 1
             }
             let bottleManager = BottleManager()
@@ -412,7 +412,7 @@ struct LicourCLIMain {
                 var preferredID: UUID?
                 if let bottleQuery = optionValue("--bottle", in: subArgs) {
                     guard let bottle = try await bottleManager.bottle(idOrName: bottleQuery) else {
-                        fputs("Bottle '\(bottleQuery)' não encontrada.\n", stderr)
+                        fputs("Bottle '\(bottleQuery)' not found.\n", stderr)
                         return 1
                     }
                     preferredID = bottle.id
@@ -423,32 +423,32 @@ struct LicourCLIMain {
                     recipeStore: recipeStore,
                     useRosetta: useRosetta
                 )
-                print("URL despachada para bottle '\(result.bottle.name)' (PID \(result.processInfo.pid)): \(result.launchedArguments.joined(separator: " "))")
+                print("URL dispatched to bottle '\(result.bottle.name)' (PID \(result.processInfo.pid)): \(result.launchedArguments.joined(separator: " "))")
                 return 0
             } catch {
-                fputs("Erro ao despachar URL steam://: \(error.localizedDescription)\n", stderr)
+                fputs("Error dispatching steam:// URL: \(error.localizedDescription)\n", stderr)
                 return 1
             }
 
         case "add-library":
             let pos = positionalArgs(in: subArgs, valueFlags: [])
             guard pos.count >= 2 else {
-                fputs("Uso: licour steam add-library <bottle-id-or-name> <external-steam-dir>\n", stderr)
+                fputs("Usage: licour steam add-library <bottle-id-or-name> <external-steam-dir>\n", stderr)
                 return 1
             }
             let bottleManager = BottleManager()
             let steamService = SteamIntegrationService(bottleManager: bottleManager)
             do {
                 guard let bottle = try await bottleManager.bottle(idOrName: pos[0]) else {
-                    fputs("Bottle '\(pos[0])' não encontrada.\n", stderr)
+                    fputs("Bottle '\(pos[0])' not found.\n", stderr)
                     return 1
                 }
                 let externalURL = URL(fileURLWithPath: pos[1], isDirectory: true)
                 try steamService.linkExternalSteamLibrary(externalURL, in: bottle)
-                print("Biblioteca Steam vinculada à bottle '\(bottle.name)': \(externalURL.path)")
+                print("Steam library linked to bottle '\(bottle.name)': \(externalURL.path)")
                 return 0
             } catch {
-                fputs("Erro ao vincular biblioteca Steam: \(error.localizedDescription)\n", stderr)
+                fputs("Error linking Steam library: \(error.localizedDescription)\n", stderr)
                 return 1
             }
 
@@ -473,23 +473,23 @@ struct LicourCLIMain {
             case "list":
                 let engines = try await manager.listEngines()
                 if engines.isEmpty {
-                    print("Nenhum engine instalado no Licour.")
+                    print("No engines installed in Licour.")
                     return 0
                 }
-                print("Engines instalados (\(engines.count)):")
+                print("Installed engines (\(engines.count)):")
                 for eng in engines {
-                    let dxmtTag = eng.supportsDXMT ? "DXMT:\(eng.dxmtVersion ?? "sim")" : "DXMT:não"
+                    let dxmtTag = eng.supportsDXMT ? "DXMT:\(eng.dxmtVersion ?? "yes")" : "DXMT:no"
                     print("  - \(eng.id) | \(eng.name) (\(eng.version)) [\(eng.kind.rawValue), \(dxmtTag)] -> \(eng.wineBinaryURL.path)")
                 }
                 return 0
 
             case "catalog":
                 guard let dir = resolveRecipesDirectory(from: subArgs) else {
-                    fputs("Erro: diretório Recipes/ não encontrado. Use --path <recipes-dir>.\n", stderr)
+                    fputs("Error: Recipes/ directory not found. Use --path <recipes-dir>.\n", stderr)
                     return 1
                 }
                 let catalog = try EngineCatalogStore(recipesDirectory: dir).loadCatalog()
-                print("Catálogo de Engines (\(catalog.entries.count)):")
+                print("Engine catalog (\(catalog.entries.count)):")
                 for entry in catalog.entries {
                     let repoText = entry.githubRepo ?? entry.downloadURL?.absoluteString ?? "-"
                     print("  - \(entry.id) | \(entry.name) [\(entry.category.rawValue)] -> \(repoText)")
@@ -499,10 +499,10 @@ struct LicourCLIMain {
             case "detect":
                 let found = await manager.detectLocalEngines()
                 if found.isEmpty {
-                    print("Nenhum engine local (CrossOver / Sikarugir / Wineskin) detectado.")
+                    print("No local engines (CrossOver / Sikarugir / Wineskin) detected.")
                     return 0
                 }
-                print("Engines locais detectados (\(found.count)):")
+                print("Detected local engines (\(found.count)):")
                 for eng in found {
                     print("  - \(eng.id) | \(eng.name) [DXMT:\(eng.supportsDXMT), D3DMetal:\(eng.supportsD3DMetal)] -> \(eng.wineBinaryURL.path)")
                 }
@@ -511,7 +511,7 @@ struct LicourCLIMain {
             case "import":
                 let pos = positionalArgs(in: subArgs, valueFlags: ["--name", "--version", "--kind"])
                 guard let sourcePath = pos.first, let name = optionValue("--name", in: subArgs) else {
-                    fputs("Uso: licour engine import <archive-or-dir> --name <name> [--version <ver>] [--kind wineCX|wineUpstream|custom]\n", stderr)
+                    fputs("Usage: licour engine import <archive-or-dir> --name <name> [--version <ver>] [--kind wineCX|wineUpstream|custom]\n", stderr)
                     return 1
                 }
                 let version = optionValue("--version", in: subArgs) ?? "custom"
@@ -523,13 +523,13 @@ struct LicourCLIMain {
                     version: version,
                     kind: kind
                 )
-                print("Engine importado: \(installed.id) -> \(installed.wineBinaryURL.path)")
+                print("Engine imported: \(installed.id) -> \(installed.wineBinaryURL.path)")
                 return 0
 
             case "install-dxmt":
                 let pos = positionalArgs(in: subArgs, valueFlags: ["--engine", "--version"])
                 guard let sourcePath = pos.first, let engineID = optionValue("--engine", in: subArgs) else {
-                    fputs("Uso: licour engine install-dxmt <archive-or-dir> --engine <id> [--version <ver>]\n", stderr)
+                    fputs("Usage: licour engine install-dxmt <archive-or-dir> --engine <id> [--version <ver>]\n", stderr)
                     return 1
                 }
                 let version = optionValue("--version", in: subArgs) ?? "custom"
@@ -538,37 +538,37 @@ struct LicourCLIMain {
                     intoEngineID: engineID,
                     version: version
                 )
-                print("DXMT \(updated.dxmtVersion ?? version) instalado em \(updated.id).")
+                print("DXMT \(updated.dxmtVersion ?? version) installed into \(updated.id).")
                 return 0
 
             case "import-d3dmetal":
                 let pos = positionalArgs(in: subArgs, valueFlags: [])
                 guard let sourcePath = pos.first else {
-                    fputs("Uso: licour engine import-d3dmetal <dir>\n", stderr)
+                    fputs("Usage: licour engine import-d3dmetal <dir>\n", stderr)
                     return 1
                 }
                 let dest = try await manager.importD3DMetal(from: URL(fileURLWithPath: sourcePath))
-                print("D3DMetal importado para: \(dest.path)")
+                print("D3DMetal imported to: \(dest.path)")
                 return 0
 
             case "download":
                 let pos = positionalArgs(in: subArgs, valueFlags: ["--path", "--engine"])
                 guard let catalogID = pos.first else {
-                    fputs("Uso: licour engine download <catalog-id> [--engine <target-engine-id>] [--path <recipes-dir>]\n", stderr)
+                    fputs("Usage: licour engine download <catalog-id> [--engine <target-engine-id>] [--path <recipes-dir>]\n", stderr)
                     return 1
                 }
                 guard let dir = resolveRecipesDirectory(from: subArgs) else {
-                    fputs("Erro: diretório Recipes/ não encontrado. Use --path <recipes-dir>.\n", stderr)
+                    fputs("Error: Recipes/ directory not found. Use --path <recipes-dir>.\n", stderr)
                     return 1
                 }
                 let store = EngineCatalogStore(recipesDirectory: dir)
                 guard let entry = try store.entry(id: catalogID) else {
-                    fputs("Entrada '\(catalogID)' não encontrada em engines-catalog.json.\n", stderr)
+                    fputs("Entry '\(catalogID)' not found in engines-catalog.json.\n", stderr)
                     return 1
                 }
                 if entry.category == .dxmt {
                     guard let targetEngineID = optionValue("--engine", in: subArgs) else {
-                        fputs("Erro: '\(catalogID)' é uma camada DXMT. Informe --engine <id> para instalar.\n", stderr)
+                        fputs("Error: '\(catalogID)' is a DXMT layer. Pass --engine <id> to install it.\n", stderr)
                         return 1
                     }
                     let updated = try await manager.downloadAndInstallDXMT(
@@ -576,11 +576,11 @@ struct LicourCLIMain {
                         intoEngineID: targetEngineID,
                         catalogStore: store
                     )
-                    print("DXMT baixado e instalado no engine '\(updated.id)'.")
+                    print("DXMT downloaded and installed into engine '\(updated.id)'.")
                     return 0
                 }
                 let installed = try await manager.downloadAndInstall(entry: entry, catalogStore: store)
-                print("Engine baixado e instalado: \(installed.id) -> \(installed.wineBinaryURL.path)")
+                print("Engine downloaded and installed: \(installed.id) -> \(installed.wineBinaryURL.path)")
                 return 0
 
             default:
@@ -588,7 +588,7 @@ struct LicourCLIMain {
                 return 1
             }
         } catch {
-            fputs("Erro: \(error.localizedDescription)\n", stderr)
+            fputs("Error: \(error.localizedDescription)\n", stderr)
             return 1
         }
     }
@@ -608,14 +608,14 @@ struct LicourCLIMain {
             case "list":
                 let statuses = try await manager.listBottleStatuses()
                 if statuses.isEmpty {
-                    print("Nenhuma bottle criada.")
+                    print("No bottles created.")
                     return 0
                 }
                 print("Bottles (\(statuses.count)):")
                 for status in statuses {
                     let b = status.bottle
                     let diskTag = status.isAccessibleOnDisk ? "OK" : "OFFLINE"
-                    let extTag = b.isExternalLocation ? "externa" : "padrão"
+                    let extTag = b.isExternalLocation ? "external" : "default"
                     print("  - \(b.name) (\(b.id.uuidString)) [\(diskTag), \(extTag), \(b.configuration.graphicsBackend.rawValue), \(b.configuration.syncMode.rawValue)] -> \(b.path.path)")
                 }
                 return 0
@@ -623,18 +623,18 @@ struct LicourCLIMain {
             case "create":
                 let pos = positionalArgs(in: subArgs, valueFlags: ["--recipe", "--engine", "--dir", "--path"])
                 guard let name = pos.first else {
-                    fputs("Uso: licour bottle create <name> [--recipe <id>] [--engine <id>] [--dir <custom-path>]\n", stderr)
+                    fputs("Usage: licour bottle create <name> [--recipe <id>] [--engine <id>] [--dir <custom-path>]\n", stderr)
                     return 1
                 }
                 var recipe: BottleRecipe?
                 if let recipeID = optionValue("--recipe", in: subArgs) {
                     guard let dir = resolveRecipesDirectory(from: subArgs) else {
-                        fputs("Erro: diretório Recipes/ não encontrado para carregar receita '\(recipeID)'.\n", stderr)
+                        fputs("Error: Recipes/ directory not found to load recipe '\(recipeID)'.\n", stderr)
                         return 1
                     }
                     recipe = try RecipeStore(recipesDirectory: dir).bottleRecipe(id: recipeID)
                     if recipe == nil {
-                        fputs("Erro: receita '\(recipeID)' não encontrada.\n", stderr)
+                        fputs("Erro: receita '\(recipeID)' not found.\n", stderr)
                         return 1
                     }
                 }
@@ -646,17 +646,17 @@ struct LicourCLIMain {
                     recipe: recipe,
                     engineID: engineID
                 )
-                print("Bottle criada: \(bottle.name) (\(bottle.id.uuidString)) -> \(bottle.path.path)")
+                print("Bottle created: \(bottle.name) (\(bottle.id.uuidString)) -> \(bottle.path.path)")
                 return 0
 
             case "show":
                 let pos = positionalArgs(in: subArgs, valueFlags: [])
                 guard let idOrName = pos.first else {
-                    fputs("Uso: licour bottle show <id-or-name>\n", stderr)
+                    fputs("Usage: licour bottle show <id-or-name>\n", stderr)
                     return 1
                 }
                 guard let bottle = try await manager.bottle(idOrName: idOrName) else {
-                    fputs("Bottle '\(idOrName)' não encontrada.\n", stderr)
+                    fputs("Bottle '\(idOrName)' not found.\n", stderr)
                     return 1
                 }
                 let encoder = JSONEncoder()
@@ -668,38 +668,38 @@ struct LicourCLIMain {
             case "set-engine":
                 let pos = positionalArgs(in: subArgs, valueFlags: [])
                 guard pos.count >= 2 else {
-                    fputs("Uso: licour bottle set-engine <bottle-id-or-name> <engine-id>\n", stderr)
+                    fputs("Usage: licour bottle set-engine <bottle-id-or-name> <engine-id>\n", stderr)
                     return 1
                 }
                 let bottleQuery = pos[0]
                 let engineID = pos[1]
                 guard var bottle = try await manager.bottle(idOrName: bottleQuery) else {
-                    fputs("Bottle '\(bottleQuery)' não encontrada.\n", stderr)
+                    fputs("Bottle '\(bottleQuery)' not found.\n", stderr)
                     return 1
                 }
                 let engineManager = EngineManager()
                 guard let engine = try await engineManager.engine(id: engineID) else {
-                    fputs("Engine '\(engineID)' não encontrado.\n", stderr)
+                    fputs("Engine '\(engineID)' not found.\n", stderr)
                     return 1
                 }
                 bottle.configuration.engineID = engine.id
                 let updated = try await manager.updateBottle(bottle)
-                print("Engine da bottle '\(updated.name)' atualizado para '\(engine.name)' (\(engine.id)).")
+                print("Engine for bottle '\(updated.name)' updated to '\(engine.name)' (\(engine.id)).")
                 return 0
 
             case "delete":
                 let pos = positionalArgs(in: subArgs, valueFlags: [])
                 guard let idOrName = pos.first else {
-                    fputs("Uso: licour bottle delete <id-or-name> [--delete-files]\n", stderr)
+                    fputs("Usage: licour bottle delete <id-or-name> [--delete-files]\n", stderr)
                     return 1
                 }
                 guard let bottle = try await manager.bottle(idOrName: idOrName) else {
-                    fputs("Bottle '\(idOrName)' não encontrada.\n", stderr)
+                    fputs("Bottle '\(idOrName)' not found.\n", stderr)
                     return 1
                 }
                 let removeFiles = subArgs.contains("--delete-files")
                 try await manager.deleteBottle(id: bottle.id, removeFiles: removeFiles)
-                print("Bottle '\(bottle.name)' removida (arquivos removidos: \(removeFiles)).")
+                print("Bottle '\(bottle.name)' removed (files deleted: \(removeFiles)).")
                 return 0
 
             default:
@@ -707,7 +707,7 @@ struct LicourCLIMain {
                 return 1
             }
         } catch {
-            fputs("Erro: \(error.localizedDescription)\n", stderr)
+            fputs("Error: \(error.localizedDescription)\n", stderr)
             return 1
         }
     }
@@ -721,7 +721,7 @@ struct LicourCLIMain {
 
         let pos = positionalArgs(in: headArgs, valueFlags: ["--game-appid", "--path", "--engine"])
         guard pos.count >= 2 else {
-            fputs("Uso: licour launch <bottle-id-or-name> <executable> [--game-appid <appid>] [--engine <id>] [--no-rosetta] [-- <args...>]\n", stderr)
+            fputs("Usage: licour launch <bottle-id-or-name> <executable> [--game-appid <appid>] [--engine <id>] [--no-rosetta] [-- <args...>]\n", stderr)
             return 1
         }
 
@@ -735,7 +735,7 @@ struct LicourCLIMain {
 
         do {
             guard let bottle = try await bottleManager.bottle(idOrName: bottleQuery) else {
-                fputs("Bottle '\(bottleQuery)' não encontrada.\n", stderr)
+                fputs("Bottle '\(bottleQuery)' not found.\n", stderr)
                 return 1
             }
 
@@ -748,7 +748,7 @@ struct LicourCLIMain {
             }
 
             guard let engine = selectedEngine else {
-                fputs("Nenhum engine instalado/selecionado para a bottle '\(bottle.name)'.\n", stderr)
+                fputs("No engine installed/selected for bottle '\(bottle.name)'.\n", stderr)
                 return 1
             }
 
@@ -781,7 +781,7 @@ struct LicourCLIMain {
             logTask.cancel()
             return result.exitCode ?? 0
         } catch {
-            fputs("Erro ao executar: \(error.localizedDescription)\n", stderr)
+            fputs("Error running: \(error.localizedDescription)\n", stderr)
             return 1
         }
     }

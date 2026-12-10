@@ -1565,12 +1565,12 @@ struct LicourLogoShowcaseView: View {
             }
 
             HStack(spacing: 26) {
-                showcaseCard(title: "Claro (Light)", subtitle: "macOS Light Appearance") {
+                showcaseCard(title: "Light", subtitle: "macOS Light Appearance") {
                     LicourLogoView(variant: .iconLight)
                         .frame(width: 156, height: 156)
                 }
 
-                showcaseCard(title: "Escuro (Dark)", subtitle: "macOS Dark Appearance") {
+                showcaseCard(title: "Dark", subtitle: "macOS Dark Appearance") {
                     LicourLogoView(variant: .iconDark)
                         .frame(width: 156, height: 156)
                 }
@@ -1584,11 +1584,11 @@ struct LicourLogoShowcaseView: View {
             Divider()
 
             HStack(spacing: 26) {
-                accentBadge(name: "Azul (Padrão)", tint: .blue)
-                accentBadge(name: "Roxo", tint: .purple)
-                accentBadge(name: "Rosa", tint: .pink)
-                accentBadge(name: "Verde", tint: .green)
-                accentBadge(name: "Âmbar", tint: .orange)
+                accentBadge(name: "Blue (Default)", tint: .blue)
+                accentBadge(name: "Purple", tint: .purple)
+                accentBadge(name: "Pink", tint: .pink)
+                accentBadge(name: "Green", tint: .green)
+                accentBadge(name: "Amber", tint: .orange)
 
                 VStack(spacing: 8) {
                     LicourLogoView(variant: .monochrome, showContainer: false)
@@ -1605,7 +1605,7 @@ struct LicourLogoShowcaseView: View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    private func showcaseCard<Content: View>(title: String, subtitle: String, @ViewBuilder content: () -> Content) -> some View {
+    private func showcaseCard<Content: View>(title: LocalizedStringKey, subtitle: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 10) {
             content()
                 .shadow(color: .black.opacity(0.24), radius: 14, y: 7)
@@ -1622,7 +1622,7 @@ struct LicourLogoShowcaseView: View {
         )
     }
 
-    private func accentBadge(name: String, tint: Color) -> some View {
+    private func accentBadge(name: LocalizedStringKey, tint: Color) -> some View {
         VStack(spacing: 8) {
             LicourLogoView(variant: .adaptive, tint: tint)
                 .frame(width: 64, height: 64)

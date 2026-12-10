@@ -15,24 +15,24 @@ struct LibraryView: View {
             }
             .padding(24)
         }
-        .navigationTitle("Biblioteca")
+        .navigationTitle("Library")
         .toolbar {
             ToolbarItemGroup {
-                Menu("Instalar Steam", systemImage: "plus.circle") {
-                    Button("Instalação Padrão (1 clique)") {
+                Menu("Install Steam", systemImage: "plus.circle") {
+                    Button("Standard Install (One Click)") {
                         Task { await appState.installSteamOneClick() }
                     }
-                    Button("Escolher SSD Externo / Pasta...") {
+                    Button("Choose External SSD or Folder…") {
                         Task { await appState.installSteamToCustomFolderViaPanel() }
                     }
                     Divider()
-                    Button("Vincular Biblioteca Steam Existente...") {
+                    Button("Link Existing Steam Library…") {
                         Task { await appState.linkExistingSteamLibraryViaPanel() }
                     }
                 }
                 .disabled(appState.isProvisioningSteam)
 
-                Button("Atualizar", systemImage: "arrow.clockwise") {
+                Button("Refresh", systemImage: "arrow.clockwise") {
                     appState.loadRecipes()
                     Task { await appState.refreshRuntimeState() }
                 }
@@ -42,12 +42,12 @@ struct LibraryView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Biblioteca de Jogos e Receitas")
+            Text("Games & Recipes Library")
                 .font(.title2.bold())
-            Text("Os jogos detectados via Steam (libraryfolders.vdf / appmanifest_*.acf) recebem automaticamente o perfil ideal de WineCX + DXMT e isolamento do Steam Overlay.")
+            Text("Games detected through Steam (libraryfolders.vdf / appmanifest_*.acf) automatically get the optimal WineCX + DXMT profile and Steam Overlay isolation.")
                 .foregroundStyle(.secondary)
             if let path = appState.recipesDirectoryPath {
-                Text("Receitas carregadas de: \(path)")
+                Text("Recipes loaded from: \(path.forDisplay)")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
@@ -60,10 +60,10 @@ struct LibraryView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
-                    TextField("Buscar jogo, AppID ou receita...", text: $appState.librarySearchQuery)
+                    TextField("Search games, App IDs, or recipes…", text: $appState.librarySearchQuery)
                         .textFieldStyle(.plain)
                     if !appState.librarySearchQuery.isEmpty {
-                        Button("Limpar") {
+                        Button("Clear") {
                             appState.librarySearchQuery = ""
                         }
                         .buttonStyle(.borderless)
@@ -76,9 +76,9 @@ struct LibraryView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "link")
                         .foregroundStyle(.secondary)
-                    TextField("Colar link steam://joinlobby/... para entrar direto na sala", text: $appState.manualSteamURLText)
+                    TextField("Paste a steam://joinlobby/… link to join the lobby directly", text: $appState.manualSteamURLText)
                         .textFieldStyle(.roundedBorder)
-                    Button("Abrir Link Steam") {
+                    Button("Open Steam Link") {
                         appState.submitManualSteamURL()
                     }
                     .buttonStyle(.bordered)
@@ -91,7 +91,7 @@ struct LibraryView: View {
     private var installedGamesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Jogos Instalados (\(appState.filteredGames.count))")
+                Text("Installed Games (\(appState.filteredGames.count))")
                     .font(.headline)
                 Spacer()
                 if appState.isProvisioningSteam, let status = appState.steamProvisioningStatus {
@@ -109,20 +109,20 @@ struct LibraryView: View {
                 GroupBox {
                     HStack(spacing: 14) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(appState.installedGames.isEmpty ? "Nenhum jogo Steam detectado ainda" : "Nenhum jogo corresponde à busca")
+                            Text(appState.installedGames.isEmpty ? String(localized: "No Steam games detected yet") : String(localized: "No games match your search"))
                                 .font(.headline)
-                            Text("Provisione uma bottle Steam pronta com WineCX + DXMT + MSync em 1 clique (na pasta padrão ou em um SSD externo).")
+                            Text("Set up a ready-to-use Steam bottle with WineCX + DXMT + MSync in one click (in the default folder or on an external SSD).")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Escolher SSD...") {
+                        Button("Choose SSD…") {
                             Task { await appState.installSteamToCustomFolderViaPanel() }
                         }
                         .buttonStyle(.bordered)
                         .disabled(appState.isProvisioningSteam)
 
-                        Button("Instalar Steam (1 clique)") {
+                        Button("Install Steam (One Click)") {
                             Task { await appState.installSteamOneClick() }
                         }
                         .buttonStyle(.borderedProminent)
@@ -154,7 +154,7 @@ struct LibraryView: View {
                                     Label(game.effectiveGraphicsBackend.displayName, systemImage: "display")
                                     Label(game.effectiveSyncMode.displayName, systemImage: "bolt")
                                     if game.isSteamOverlayDisabled {
-                                        Label("Overlay Isolado", systemImage: "shield.checkmark")
+                                        Label("Overlay Isolated", systemImage: "shield.checkmark")
                                             .foregroundStyle(.green)
                                     }
                                 }
@@ -163,19 +163,19 @@ struct LibraryView: View {
                             }
                             Spacer()
 
-                            Menu("Opções") {
-                                Button("Iniciar via Cliente Steam (-applaunch)") {
+                            Menu("Options") {
+                                Button("Launch via Steam Client (-applaunch)") {
                                     Task { await appState.launchInstalledGame(game, mode: .viaSteamClient) }
                                 }
-                                Button("Executar .exe Direto (Steam já aberta)") {
+                                Button("Run .exe Directly (Steam Already Open)") {
                                     Task { await appState.launchInstalledGame(game, mode: .directExecutablePreferred) }
                                 }
                                 Divider()
-                                Button("Abrir Pasta do Jogo no Finder") {
+                                Button("Show Game Folder in Finder") {
                                     appState.revealInFinder(game.manifest.installDirectoryURL)
                                 }
                                 if let status = appState.bottleStatuses.first(where: { $0.bottle.id == game.bottleID }) {
-                                    Button("Abrir Steam da Bottle") {
+                                    Button("Open Bottle’s Steam") {
                                         Task { await appState.launchSteamClient(for: status.bottle) }
                                     }
                                 }
@@ -183,7 +183,7 @@ struct LibraryView: View {
                             .menuStyle(.borderlessButton)
                             .fixedSize()
 
-                            Button("Jogar") {
+                            Button("Play") {
                                 Task { await appState.launchInstalledGame(game) }
                             }
                             .buttonStyle(.borderedProminent)
@@ -197,7 +197,7 @@ struct LibraryView: View {
 
     private var gameRecipesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Perfis de Jogos (\(appState.filteredGameRecipes.count))")
+            Text("Game Profiles (\(appState.filteredGameRecipes.count))")
                 .font(.headline)
 
             ForEach(appState.filteredGameRecipes) { recipe in
@@ -215,7 +215,7 @@ struct LibraryView: View {
                             }
                             Spacer()
                             if recipe.disableSteamOverlay {
-                                Label("Overlay Isolado", systemImage: "shield.checkmark")
+                                Label("Overlay Isolated", systemImage: "shield.checkmark")
                                     .font(.caption)
                                     .foregroundStyle(.green)
                             }
@@ -249,7 +249,7 @@ struct LibraryView: View {
 
     private var bottleRecipesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Receitas de Launchers / Bottles (\(appState.filteredBottleRecipes.count))")
+            Text("Launcher & Bottle Recipes (\(appState.filteredBottleRecipes.count))")
                 .font(.headline)
 
             ForEach(appState.filteredBottleRecipes) { recipe in

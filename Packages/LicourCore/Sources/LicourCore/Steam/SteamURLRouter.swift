@@ -17,9 +17,9 @@ public enum SteamURLRouterError: Error, LocalizedError, Sendable, Equatable {
     public var errorDescription: String? {
         switch self {
         case .unsupportedScheme(let scheme):
-            return "Esquema de URL não suportado: \(scheme ?? "<nulo>"). Esperado 'steam://'."
+            return "Unsupported URL scheme: \(scheme ?? "<nil>"). Expected 'steam://'."
         case .invalidSteamURL(let raw):
-            return "URL Steam inválida ou incompleta: \(raw)"
+            return "Invalid or incomplete Steam URL: \(raw)"
         }
     }
 }

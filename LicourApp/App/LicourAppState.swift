@@ -5,10 +5,10 @@ import Observation
 import UniformTypeIdentifiers
 
 public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
-    case library = "Biblioteca"
+    case library = "Library"
     case bottles = "Bottles"
     case engines = "Engines"
-    case diagnostics = "Diagnóstico"
+    case diagnostics = "Diagnostics"
 
     public var id: String { rawValue }
 
@@ -167,7 +167,7 @@ public final class LicourAppState {
     public func loadRecipes() {
         guard let dir = RecipeStore.defaultRecipesDirectory() else {
             recipesDirectoryPath = nil
-            lastError = "Diretório Recipes/ não localizado automaticamente."
+            lastError = String(localized: "Couldn’t locate the Recipes/ directory automatically.")
             return
         }
         recipesDirectoryPath = dir.path
@@ -179,7 +179,7 @@ public final class LicourAppState {
             catalogEntries = catalog.entries
             lastError = nil
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
@@ -207,7 +207,7 @@ public final class LicourAppState {
             runningProcesses = await supervisor.runningProcesses()
             recentLogs = await supervisor.recentLogs(limit: 500)
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
@@ -260,7 +260,7 @@ public final class LicourAppState {
         if FileManager.default.fileExists(atPath: url.path) {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         } else {
-            lastError = "Caminho não encontrado no disco: \(url.path)"
+            lastError = String(localized: "Path not found on disk: \(url.displayPath)")
         }
     }
 
@@ -274,17 +274,17 @@ public final class LicourAppState {
     public func installSteamOneClick(customDirectory: URL? = nil, localInstaller: URL? = nil) async {
         guard !isProvisioningSteam else { return }
         guard let steamRecipe = bottleRecipes.first(where: { $0.id == "steam" }) else {
-            lastError = "Receita 'steam' não encontrada."
+            lastError = String(localized: "Recipe 'steam' not found.")
             return
         }
         guard let engine = installedEngines.first(where: { $0.version.contains("11") }) ?? installedEngines.first else {
-            lastError = "Instale ou importe um engine WineCX primeiro na aba Engines."
+            lastError = String(localized: "Install or import a WineCX engine first in the Engines tab.")
             selectedSection = .engines
             return
         }
 
         isProvisioningSteam = true
-        busyMessage = "Provisionando Steam..."
+        busyMessage = String(localized: "Provisioning Steam…")
         steamProvisioningStatus = ProvisioningStep.creatingBottle.localizedDescription
         defer {
             isProvisioningSteam = false
@@ -305,34 +305,34 @@ public final class LicourAppState {
                 }
             )
             selectedBottleID = created.id
-            statusMessage = "Bottle '\(created.name)' provisionada com sucesso."
+            statusMessage = String(localized: "Bottle '\(created.name)' provisioned successfully.")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
             steamProvisioningStatus = nil
         }
     }
 
     public func installSteamToCustomFolderViaPanel() async {
-        guard let folder = pickDirectory(prompt: "Escolher Pasta para Bottle Steam") else { return }
+        guard let folder = pickDirectory(prompt: String(localized: "Choose Folder for Steam Bottle")) else { return }
         await installSteamOneClick(customDirectory: folder)
     }
 
     public func linkExistingSteamLibraryViaPanel() async {
         guard let targetBottle = selectedBottleStatus?.bottle ?? bottleStatuses.first?.bottle else {
-            lastError = "Crie ou selecione uma bottle antes de vincular uma biblioteca Steam."
+            lastError = String(localized: "Create or select a bottle before linking a Steam library.")
             selectedSection = .bottles
             return
         }
-        guard let steamFolder = pickDirectory(prompt: "Selecionar pasta Steam (que contém steamapps)") else { return }
+        guard let steamFolder = pickDirectory(prompt: String(localized: "Select Steam Folder (containing steamapps)")) else { return }
         do {
             try steamService.linkExternalSteamLibrary(steamFolder, in: targetBottle)
-            statusMessage = "Biblioteca Steam vinculada à bottle '\(targetBottle.name)'."
+            statusMessage = String(localized: "Steam library linked to bottle '\(targetBottle.name)'.")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
@@ -344,32 +344,32 @@ public final class LicourAppState {
 
             let info = try await steamService.launchGame(game, mode: mode, recipeStore: currentRecipeStore())
             if !hasLogin && mode != .directExecutablePreferred {
-                statusMessage = "Abrindo a Steam para iniciar '\(game.manifest.name)' — faça login na janela da Steam (1ª vez) e o jogo abrirá automaticamente."
+                statusMessage = String(localized: "Opening Steam to launch '\(game.manifest.name)' — sign in in the Steam window (first time only) and the game will open automatically.")
             } else {
-                statusMessage = "Iniciando '\(game.manifest.name)' (PID \(info.pid))."
+                statusMessage = String(localized: "Launching '\(game.manifest.name)' (PID \(String(info.pid))).")
             }
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     public func launchSteamClient(for bottle: Bottle) async {
         do {
             let info = try await steamService.launchSteam(in: bottle)
-            statusMessage = "Steam iniciada na bottle '\(bottle.name)' (PID \(info.pid))."
+            statusMessage = String(localized: "Steam launched in bottle '\(bottle.name)' (PID \(String(info.pid))).")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     public func submitManualSteamURL() {
         let trimmed = manualSteamURLText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), !trimmed.isEmpty else {
-            lastError = "Informe uma URL steam:// válida (ex.: steam://joinlobby/3241660/...)."
+            lastError = String(localized: "Enter a valid steam:// URL (e.g. steam://joinlobby/3241660/…).")
             return
         }
         manualSteamURLText = ""
@@ -384,17 +384,17 @@ public final class LicourAppState {
                     "\(url.absoluteString) → bottle '\(result.bottle.name)' (PID \(result.processInfo.pid))",
                     at: 0
                 )
-                statusMessage = "Link Steam encaminhado para '\(result.bottle.name)'."
+                statusMessage = String(localized: "Steam link forwarded to '\(result.bottle.name)'.")
                 await refreshRuntimeState()
             } catch {
                 if let action = try? SteamURLRouter.parse(url) {
                     let args = SteamURLRouter.steamLaunchArguments(for: action, originalURL: url)
                     incomingSteamURLs.insert(
-                        "\(url.absoluteString) (pré-visualização: \(args.joined(separator: " ")) — \(error.localizedDescription))",
+                        String(localized: "\(url.absoluteString) (preview: \(args.joined(separator: " ")) — \(error.localizedDescription))"),
                         at: 0
                     )
                 } else {
-                    incomingSteamURLs.insert("Erro ao interpretar \(url.absoluteString): \(error.localizedDescription)", at: 0)
+                    incomingSteamURLs.insert(String(localized: "Couldn’t parse \(url.absoluteString): \(error.localizedDescription)"), at: 0)
                 }
             }
             selectedSection = .diagnostics
@@ -404,7 +404,7 @@ public final class LicourAppState {
     // MARK: - Bottle Actions
 
     public func pickCustomBottleDirectory() {
-        if let dir = pickDirectory(prompt: "Selecionar Pasta da Bottle") {
+        if let dir = pickDirectory(prompt: String(localized: "Select Bottle Folder")) {
             customBottleDirectory = dir
         }
     }
@@ -417,7 +417,7 @@ public final class LicourAppState {
         let engineID = selectedCreateEngineID.isEmpty ? installedEngines.first?.id : selectedCreateEngineID
         let customDir = customBottleDirectory
 
-        busyMessage = "Criando bottle '\(name)'..."
+        busyMessage = String(localized: "Creating bottle '\(name)'…")
         defer { busyMessage = nil }
 
         do {
@@ -430,18 +430,18 @@ public final class LicourAppState {
 
             if initializePrefixOnCreate,
                let engine = installedEngines.first(where: { $0.id == engineID }) ?? installedEngines.first {
-                busyMessage = "Inicializando prefixo (wineboot -u)..."
+                busyMessage = String(localized: "Initializing prefix (wineboot -u)…")
                 try await recipeEngine.initializePrefix(bottle: bottle, engine: engine)
             }
 
             newBottleName = ""
             customBottleDirectory = nil
             selectedBottleID = bottle.id
-            statusMessage = "Bottle '\(bottle.name)' criada."
+            statusMessage = String(localized: "Bottle '\(bottle.name)' created.")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
@@ -457,24 +457,24 @@ public final class LicourAppState {
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     public func saveBottleConfiguration(_ bottle: Bottle) async {
         do {
             _ = try await bottleManager.updateBottle(bottle)
-            statusMessage = "Configurações de '\(bottle.name)' salvas."
+            statusMessage = String(localized: "Settings for '\(bottle.name)' saved.")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     public func chooseAndRunExecutable(in bottle: Bottle) async {
         guard let exeURL = pickFileOrDirectory(
-            prompt: "Executar na Bottle",
+            prompt: String(localized: "Run in Bottle"),
             allowDirectories: false,
             allowedExtensions: ["exe", "msi", "bat"]
         ) else {
@@ -493,26 +493,26 @@ public final class LicourAppState {
                     d3dmetalLayerURL: d3dmetalURL
                 )
             )
-            statusMessage = "Executando \(exeURL.lastPathComponent) (PID \(info.pid))."
+            statusMessage = String(localized: "Running \(exeURL.lastPathComponent) (PID \(String(info.pid))).")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     public func repairBottlePrefix(_ bottle: Bottle) async {
-        busyMessage = "Executando wineboot -u em '\(bottle.name)'..."
+        busyMessage = String(localized: "Running wineboot -u in '\(bottle.name)'…")
         defer { busyMessage = nil }
 
         do {
             let engine = try await steamService.resolveEngine(for: bottle)
             try await recipeEngine.initializePrefix(bottle: bottle, engine: engine)
-            statusMessage = "Prefixo de '\(bottle.name)' atualizado via wineboot -u."
+            statusMessage = String(localized: "Prefix for '\(bottle.name)' updated with wineboot -u.")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
@@ -520,29 +520,29 @@ public final class LicourAppState {
         do {
             let engine = try await steamService.resolveEngine(for: bottle)
             try await supervisor.shutdownBottle(bottle: bottle, engine: engine)
-            statusMessage = "wineserver encerrado para '\(bottle.name)'."
+            statusMessage = String(localized: "wineserver stopped for '\(bottle.name)'.")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     public func removeBottle(_ bottle: Bottle, deleteFiles: Bool) async {
         do {
             try await bottleManager.deleteBottle(id: bottle.id, removeFiles: deleteFiles)
-            statusMessage = "Bottle '\(bottle.name)' removida."
+            statusMessage = String(localized: "Bottle '\(bottle.name)' removed.")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     // MARK: - Engine Actions
 
     public func downloadCatalogItem(_ entry: EngineCatalogEntry) async {
-        busyMessage = "Baixando \(entry.name)..."
+        busyMessage = String(localized: "Downloading \(entry.name)…")
         defer { busyMessage = nil }
 
         let store = currentRecipeStore().map { EngineCatalogStore(recipesDirectory: $0.recipesDirectory) }
@@ -552,7 +552,7 @@ public final class LicourAppState {
                     ? (installedEngines.first?.id ?? "")
                     : selectedDXMTTargetEngineID
                 guard !targetID.isEmpty else {
-                    lastError = "Instale ou importe um engine WineCX antes de instalar o DXMT."
+                    lastError = String(localized: "Install or import a WineCX engine before installing DXMT.")
                     return
                 }
                 let updated = try await engineManager.downloadAndInstallDXMT(
@@ -560,21 +560,21 @@ public final class LicourAppState {
                     intoEngineID: targetID,
                     catalogStore: store
                 )
-                statusMessage = "DXMT instalado no engine '\(updated.name)'."
+                statusMessage = String(localized: "DXMT installed in engine '\(updated.name)'.")
             } else {
                 let installed = try await engineManager.downloadAndInstall(entry: entry, catalogStore: store)
-                statusMessage = "Engine '\(installed.name)' baixado e instalado."
+                statusMessage = String(localized: "Engine '\(installed.name)' downloaded and installed.")
             }
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     public func importEngineViaPanel() async {
         guard let sourceURL = pickFileOrDirectory(
-            prompt: "Importar Engine (.tar.xz / .tar.gz / Pasta)",
+            prompt: String(localized: "Import Engine (.tar.xz / .tar.gz / Folder)"),
             allowDirectories: true,
             allowedExtensions: ["xz", "gz", "tgz", "tar", "7z"]
         ) else {
@@ -585,7 +585,7 @@ public final class LicourAppState {
         let name = cleanName.isEmpty ? sourceURL.deletingPathExtension().lastPathComponent : cleanName
         let version = importEngineVersion.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        busyMessage = "Importando engine '\(name)'..."
+        busyMessage = String(localized: "Importing engine '\(name)'…")
         defer { busyMessage = nil }
 
         do {
@@ -595,24 +595,24 @@ public final class LicourAppState {
                 version: version.isEmpty ? "custom" : version,
                 kind: importEngineKind
             )
-            statusMessage = "Engine '\(engine.name)' importado com sucesso."
+            statusMessage = String(localized: "Engine '\(engine.name)' imported successfully.")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     public func installLocalDXMTViaPanel(into engine: InstalledEngine) async {
         guard let sourceURL = pickFileOrDirectory(
-            prompt: "Selecionar DXMT (.tar.gz / Pasta)",
+            prompt: String(localized: "Select DXMT (.tar.gz / Folder)"),
             allowDirectories: true,
             allowedExtensions: ["gz", "xz", "tgz", "tar"]
         ) else {
             return
         }
 
-        busyMessage = "Instalando DXMT em '\(engine.name)'..."
+        busyMessage = String(localized: "Installing DXMT in '\(engine.name)'…")
         defer { busyMessage = nil }
 
         do {
@@ -621,37 +621,37 @@ public final class LicourAppState {
                 intoEngineID: engine.id,
                 version: sourceURL.deletingPathExtension().lastPathComponent
             )
-            statusMessage = "DXMT instalado em '\(updated.name)'."
+            statusMessage = String(localized: "DXMT installed in '\(updated.name)'.")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     public func importD3DMetalViaPanel() async {
         guard let sourceURL = pickFileOrDirectory(
-            prompt: "Selecionar D3DMetal.framework ou pasta do GPTK",
+            prompt: String(localized: "Select D3DMetal.framework or GPTK Folder"),
             allowDirectories: true
         ) else {
             return
         }
 
-        busyMessage = "Importando D3DMetal..."
+        busyMessage = String(localized: "Importing D3DMetal…")
         defer { busyMessage = nil }
 
         do {
             let dest = try await engineManager.importD3DMetal(from: sourceURL)
-            statusMessage = "D3DMetal importado para \(dest.path)."
+            statusMessage = String(localized: "D3DMetal imported to \(dest.displayPath).")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     public func importDetectedLocalEngine(_ detected: InstalledEngine) async {
-        busyMessage = "Importando '\(detected.name)'..."
+        busyMessage = String(localized: "Importing '\(detected.name)'…")
         defer { busyMessage = nil }
 
         do {
@@ -661,22 +661,22 @@ public final class LicourAppState {
                 version: detected.version,
                 kind: detected.kind
             )
-            statusMessage = "Engine local '\(imported.name)' importado para o Licour."
+            statusMessage = String(localized: "Local engine '\(imported.name)' imported into Licour.")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     public func deleteEngine(_ engine: InstalledEngine) async {
         do {
             try await engineManager.removeEngine(id: engine.id, deleteFiles: true)
-            statusMessage = "Engine '\(engine.name)' removido."
+            statusMessage = String(localized: "Engine '\(engine.name)' removed.")
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
@@ -693,7 +693,7 @@ public final class LicourAppState {
             .joined(separator: "\n")
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        statusMessage = "\(filteredLogs.count) linhas de log copiadas."
+        statusMessage = String(localized: "Copied \(filteredLogs.count) log lines.")
     }
 
     public func clearLogs() async {

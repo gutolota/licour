@@ -141,7 +141,7 @@ struct LicourApp: App {
                     if let matched = appState.installedGames.first(where: { $0.manifest.appID == targetAppID }) {
                         await appState.launchInstalledGame(matched)
                     } else {
-                        appState.lastError = "Jogo AppID \(targetAppID) não encontrado para inicialização automática."
+                        appState.lastError = String(localized: "Game with AppID \(targetAppID) not found for automatic launch.")
                     }
                 }
         }
@@ -175,7 +175,7 @@ struct ContentView: View {
 
                 List(SidebarSection.allCases, selection: $appState.selectedSection) { section in
                     HStack {
-                        Label(section.rawValue, systemImage: section.systemImage)
+                        Label(LocalizedStringKey(section.rawValue), systemImage: section.systemImage)
                         Spacer()
                         if let count = badgeCount(for: section), count > 0 {
                             Text(String(count))
@@ -216,7 +216,7 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 ProgressView()
                     .controlSize(.small)
-                Text(busy)
+                Text(busy.forDisplay)
                     .font(.caption)
                 Spacer()
             }
@@ -227,11 +227,11 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
-                Text(error)
+                Text(error.forDisplay)
                     .font(.caption)
                     .lineLimit(2)
                 Spacer()
-                Button("Fechar") {
+                Button("Close") {
                     appState.clearBannerMessages()
                 }
                 .buttonStyle(.borderless)
@@ -244,11 +244,11 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
-                Text(status)
+                Text(status.forDisplay)
                     .font(.caption)
                     .lineLimit(2)
                 Spacer()
-                Button("Fechar") {
+                Button("Close") {
                     appState.clearBannerMessages()
                 }
                 .buttonStyle(.borderless)

@@ -15,5 +15,5 @@
   },
   "launchArguments": [],
   "executableRelativePath": "REPO.exe",
-  "notes": "Isola o Steam Overlay (gameoverlayrenderer64/gameoverlayrenderer) para evitar deadlocks e crashes em multiplayer ao abrir convites. Recomenda-se entrar em salas via roteamento steam://joinlobby/... pelo Licour ou pela lista de Amigos da Steam fora do overlay."
+  "notes": "Isolates the Steam Overlay (gameoverlayrenderer64/gameoverlayrenderer) to avoid deadlocks and multiplayer crashes when opening invites. Join lobbies through Licour's steam://joinlobby/... routing or from the Steam Friends list outside the overlay."
 }

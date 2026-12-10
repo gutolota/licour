@@ -8,9 +8,9 @@ public enum RecipeStoreError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .directoryNotFound(let url):
-            return "Diretório de receitas não encontrado: \(url.path)"
+            return "Recipes directory not found: \(url.path)"
         case .invalidJSON(let file, let underlying):
-            return "Falha ao decodificar receita '\(file.lastPathComponent)': \(underlying)"
+            return "Failed to decode recipe '\(file.lastPathComponent)': \(underlying)"
         }
     }
 }

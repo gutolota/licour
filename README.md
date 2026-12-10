@@ -189,6 +189,19 @@ swift test --package-path Packages/LicourCore
 If you only have Command Line Tools and `swift test` cannot find the Testing framework, add:
 `-Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing`.
 
+### Localization
+
+The app's source language is English. Brazilian Portuguese lives in `LicourApp/Resources/pt-BR.lproj/Localizable.strings`. The app follows the macOS language setting; to force a language, run it with `-AppleLanguages '(pt-BR)'`. New translations are welcome.
+
+### Screenshots
+
+```bash
+LICOUR_DISPLAY_USER=maverick build/Licour.app/Contents/MacOS/Licour \
+  --export-snapshots /tmp/licour-shots -AppleLanguages '(en)'
+```
+
+`LICOUR_DISPLAY_USER` replaces your real user name in every path the UI shows. It affects display only.
+
 ## Troubleshooting
 
 - **`run_wineboot failed to start wineboot 1` with Sikarugir Wine 11.** This engine needs `SikarugirAppWine11=1` in the environment. Licour sets it automatically when the engine's `version` file mentions Sikarugir.

@@ -17,25 +17,25 @@ public enum EngineManagerError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .sourceNotFound(let url):
-            return "Arquivo ou diretório de origem não encontrado: \(url.path)"
+            return "Source file or directory not found: \(url.path)"
         case .unsupportedArchiveFormat(let ext):
-            return "Formato de arquivo não suportado para extração automática: .\(ext)"
+            return "Unsupported archive format for automatic extraction: .\(ext)"
         case .extractionFailed(let status, let details):
-            return "Falha ao extrair arquivo (código \(status)): \(details)"
+            return "Failed to extract archive (code \(status)): \(details)"
         case .wineBinaryNotFound(let url):
-            return "Binário executável bin/wine ou bin/wine64 não encontrado em \(url.path)."
+            return "Executable bin/wine or bin/wine64 not found in \(url.path)."
         case .engineNotFound(let id):
-            return "Engine '\(id)' não encontrado no índice do Licour."
+            return "Engine '\(id)' not found in the Licour index."
         case .invalidDXMTStructure(let url):
-            return "Estrutura DXMT inválida em \(url.path): esperado diretório 'x86_64-windows'."
+            return "Invalid DXMT layout at \(url.path): expected 'x86_64-windows' directory."
         case .d3dmetalFrameworkNotFound(let url):
-            return "D3DMetal.framework não encontrado dentro de \(url.path)."
+            return "D3DMetal.framework not found inside \(url.path)."
         case .checksumMismatch(let expected, let actual):
-            return "SHA-256 inválido (esperado \(expected), obtido \(actual))."
+            return "SHA-256 mismatch (expected \(expected), got \(actual))."
         case .downloadFailed(let status, let url):
-            return "Download falhou (HTTP \(status)) para \(url.absoluteString)."
+            return "Download failed (HTTP \(status)) for \(url.absoluteString)."
         case .invalidCatalogCategory(let expected, let actual):
-            return "Categoria incompatível no catálogo: esperado '\(expected.rawValue)', obtido '\(actual.rawValue)'."
+            return "Catalog category mismatch: expected '\(expected.rawValue)', got '\(actual.rawValue)'."
         }
     }
 }
@@ -472,7 +472,7 @@ public actor EngineManager {
         } else if lowerName.hasSuffix(".tar.7z") || lowerName.hasSuffix(".7z") {
             let sevenZipCandidates = ["/opt/homebrew/bin/7zz", "/opt/homebrew/bin/7z", "/usr/local/bin/7zz", "/usr/local/bin/7z"]
             guard let bin = sevenZipCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-                throw EngineManagerError.unsupportedArchiveFormat("7z (instale p7zip/sevenzip via Homebrew ou extraia antes de importar)")
+                throw EngineManagerError.unsupportedArchiveFormat("7z (install p7zip/sevenzip via Homebrew or extract before importing)")
             }
             process.executableURL = URL(fileURLWithPath: bin)
             process.arguments = ["x", archiveURL.path, "-o\(destination.path)", "-y"]

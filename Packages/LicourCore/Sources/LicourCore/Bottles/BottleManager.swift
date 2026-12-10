@@ -11,15 +11,15 @@ public enum BottleManagerError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidBottleName(let name):
-            return "Nome de bottle inválido: '\(name)'."
+            return "Invalid bottle name: '\(name)'."
         case .duplicateBottleName(let name):
-            return "Já existe uma bottle chamada '\(name)'."
+            return "A bottle named '\(name)' already exists."
         case .bottleNotFound(let query):
-            return "Bottle '\(query)' não encontrada."
+            return "Bottle '\(query)' not found."
         case .directoryAlreadyContainsBottle(let url):
-            return "O diretório já contém uma bottle Licour: \(url.path)"
+            return "Directory already contains a Licour bottle: \(url.path)"
         case .externalLocationUnavailable(let url):
-            return "O diretório da bottle não está acessível no disco (SSD desmontado?): \(url.path)"
+            return "Bottle directory is not accessible on disk (SSD unmounted?): \(url.path)"
         }
     }
 }

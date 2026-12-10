@@ -35,15 +35,15 @@ public enum VDFParserError: Error, LocalizedError, Sendable, Equatable {
     public var errorDescription: String? {
         switch self {
         case .unexpectedEOF(let context):
-            return "Fim inesperado no arquivo VDF (\(context))."
+            return "Unexpected end of VDF file (\(context))."
         case .unexpectedCharacter(let char, let offset):
-            return "Caractere inesperado '\(char)' na posição \(offset) do VDF."
+            return "Unexpected character '\(char)' at VDF offset \(offset)."
         case .expectedOpeningBrace(let key, let offset):
-            return "Esperado '{' após a chave '\(key)' na posição \(offset)."
+            return "Expected '{' after key '\(key)' at offset \(offset)."
         case .expectedValueOrBlock(let key, let offset):
-            return "Esperado valor ou bloco '{...}' para '\(key)' na posição \(offset)."
+            return "Expected value or '{...}' block for '\(key)' at offset \(offset)."
         case .unterminatedString(let offset):
-            return "String VDF não terminada iniciada na posição \(offset)."
+            return "Unterminated VDF string starting at offset \(offset)."
         }
     }
 }
@@ -68,7 +68,7 @@ public struct VDFParser: Sendable {
             scanner.skipWhitespaceAndComments()
             guard let peek = scanner.peek() else {
                 if expectingClosingBrace {
-                    throw VDFParserError.unexpectedEOF(context: "bloco sem '}'")
+                    throw VDFParserError.unexpectedEOF(context: "block missing '}'")
                 }
                 break
             }
@@ -86,7 +86,7 @@ public struct VDFParser: Sendable {
             scanner.skipWhitespaceAndComments()
 
             guard let valueStart = scanner.peek() else {
-                throw VDFParserError.unexpectedEOF(context: "valor para chave '\(key)'")
+                throw VDFParserError.unexpectedEOF(context: "value for key '\(key)'")
             }
 
             if valueStart == "{" {
@@ -143,7 +143,7 @@ public struct VDFParser: Sendable {
         mutating func readToken() throws -> String {
             skipWhitespaceAndComments()
             guard let first = peek() else {
-                throw VDFParserError.unexpectedEOF(context: "lendo token")
+                throw VDFParserError.unexpectedEOF(context: "reading token")
             }
             if first == "\"" {
                 return try readQuotedString()

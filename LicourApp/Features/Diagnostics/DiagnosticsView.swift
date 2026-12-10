@@ -15,10 +15,10 @@ struct DiagnosticsView: View {
             }
             .padding(24)
         }
-        .navigationTitle("Diagnóstico")
+        .navigationTitle("Diagnostics")
         .toolbar {
             ToolbarItem {
-                Button("Executar Diagnóstico", systemImage: "arrow.clockwise") {
+                Button("Run Diagnostics", systemImage: "arrow.clockwise") {
                     appState.refreshDiagnostics()
                     Task { await appState.refreshRuntimeState() }
                 }
@@ -28,24 +28,24 @@ struct DiagnosticsView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Diagnóstico & Processos")
+            Text("Diagnostics & Processes")
                 .font(.title2.bold())
-            Text("Supervisor de processos isolados por bottle, console de logs Wine/DXMT/Steam ao vivo e checagens do macOS.")
+            Text("Per-bottle process supervisor, live Wine/DXMT/Steam log console, and macOS checks.")
                 .foregroundStyle(.secondary)
         }
     }
 
     private var runningProcessesSection: some View {
-        GroupBox("Processos em Execução (\(appState.runningProcesses.count))") {
+        GroupBox("Running Processes (\(appState.runningProcesses.count))") {
             if appState.runningProcesses.isEmpty {
-                Text("Nenhum processo Wine ativo no momento.")
+                Text("No Wine processes are running.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(appState.runningProcesses) { proc in
                         HStack(spacing: 10) {
-                            Text(proc.isSteamClient ? "Steam Client" : "Jogo / App")
+                            Text(proc.isSteamClient ? String(localized: "Steam Client") : String(localized: "Game / App"))
                                 .font(.caption2)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
@@ -53,14 +53,14 @@ struct DiagnosticsView: View {
                                     proc.isSteamClient ? Color.blue.opacity(0.18) : Color.green.opacity(0.18),
                                     in: Capsule()
                                 )
-                            Text("\(proc.executableName) (PID \(String(proc.pid)))")
+                            Text("\(proc.executableName.forDisplay) (PID \(String(proc.pid)))")
                                 .font(.caption.monospaced())
                             Spacer()
-                            Button("Encerrar") {
+                            Button("Quit") {
                                 Task { await appState.terminateProcess(id: proc.id, force: false) }
                             }
                             .buttonStyle(.bordered)
-                            Button("Forçar", role: .destructive) {
+                            Button("Force Quit", role: .destructive) {
                                 Task { await appState.terminateProcess(id: proc.id, force: true) }
                             }
                             .buttonStyle(.bordered)
@@ -73,11 +73,11 @@ struct DiagnosticsView: View {
     }
 
     private var liveLogsSection: some View {
-        GroupBox("Console de Logs ao Vivo (\(appState.filteredLogs.count))") {
+        GroupBox("Live Log Console (\(appState.filteredLogs.count))") {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     Picker("Bottle", selection: $appState.logFilterBottleID) {
-                        Text("Todas as Bottles").tag(UUID?.none)
+                        Text("All Bottles").tag(UUID?.none)
                         ForEach(appState.bottleStatuses) { status in
                             Text(status.bottle.name).tag(Optional(status.bottle.id))
                         }
@@ -85,35 +85,35 @@ struct DiagnosticsView: View {
                     .frame(width: 180)
 
                     Picker("Stream", selection: $appState.logFilterStream) {
-                        Text("Todos").tag(LogStreamKind?.none)
+                        Text("All").tag(LogStreamKind?.none)
                         Text("stdout").tag(Optional(LogStreamKind.stdout))
                         Text("stderr").tag(Optional(LogStreamKind.stderr))
                         Text("system").tag(Optional(LogStreamKind.system))
                     }
                     .frame(width: 130)
 
-                    TextField("Filtrar texto...", text: $appState.logSearchQuery)
+                    TextField("Filter text…", text: $appState.logSearchQuery)
                         .textFieldStyle(.roundedBorder)
 
-                    Button("Copiar") {
+                    Button("Copy") {
                         appState.copyFilteredLogsToPasteboard()
                     }
                     .buttonStyle(.bordered)
                     .disabled(appState.filteredLogs.isEmpty)
 
-                    Button("Pasta Logs") {
+                    Button("Logs Folder") {
                         appState.revealInFinder(appState.paths.logsDirectory)
                     }
                     .buttonStyle(.bordered)
 
-                    Button("Limpar") {
+                    Button("Clear") {
                         Task { await appState.clearLogs() }
                     }
                     .buttonStyle(.bordered)
                 }
 
                 if appState.filteredLogs.isEmpty {
-                    Text("Sem logs capturados para o filtro atual.")
+                    Text("No logs captured for the current filter.")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 8)
@@ -121,7 +121,7 @@ struct DiagnosticsView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 4) {
                             ForEach(appState.filteredLogs.suffix(200)) { entry in
-                                Text("[\(entry.stream.rawValue.uppercased())] [\(entry.executableName):\(String(entry.pid))] \(entry.message)")
+                                Text(verbatim: "[\(entry.stream.rawValue.uppercased())] [\(entry.executableName):\(String(entry.pid))] \(entry.message)".forDisplay)
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(color(for: entry.stream))
                                     .textSelection(.enabled)
@@ -138,7 +138,7 @@ struct DiagnosticsView: View {
 
     private var systemDoctorSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Diagnóstico do Sistema")
+            Text("System Diagnostics")
                 .font(.headline)
 
             if let report = appState.doctorReport {
@@ -147,15 +147,15 @@ struct DiagnosticsView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 statusIcon(for: check.status)
-                                Text(check.title)
+                                Text(check.title.forDisplay)
                                     .font(.headline)
                                 Spacer()
                             }
-                            Text(check.summary)
+                            Text(check.summary.forDisplay)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             if let remediation = check.remediation {
-                                Text(remediation)
+                                Text(remediation.forDisplay)
                                     .font(.caption.monospaced())
                                     .foregroundStyle(.secondary)
                             }
@@ -168,15 +168,15 @@ struct DiagnosticsView: View {
     }
 
     private var steamURLsSection: some View {
-        GroupBox("Eventos steam:// Recebidos (\(appState.incomingSteamURLs.count))") {
+        GroupBox("Received steam:// Events (\(appState.incomingSteamURLs.count))") {
             if appState.incomingSteamURLs.isEmpty {
-                Text("Nenhuma URL steam:// recebida nesta sessão.")
+                Text("No steam:// URLs received this session.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(appState.incomingSteamURLs, id: \.self) { entry in
-                        Text(entry)
+                        Text(entry.forDisplay)
                             .font(.caption.monospaced())
                             .textSelection(.enabled)
                     }

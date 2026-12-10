@@ -47,7 +47,7 @@ echo "[3/5] Gerando Info.plist e AppIcon.icns..."
 sed \
   -e 's/\$(EXECUTABLE_NAME)/Licour/g' \
   -e 's/\$(PRODUCT_NAME)/Licour/g' \
-  -e 's/\$(DEVELOPMENT_LANGUAGE)/pt-BR/g' \
+  -e 's/\$(DEVELOPMENT_LANGUAGE)/en/g' \
   "$ROOT_DIR/LicourApp/Resources/Info.plist" > "$APP_CONTENTS/Info.plist"
 
 ICONSET_TMP="$(mktemp -d)/AppIcon.iconset"
@@ -60,6 +60,15 @@ rm -rf "$(dirname "$ICONSET_TMP")"
 
 echo "[4/5] Copiando recursos (Recipes e StudioIcons)..."
 cp -R "$ROOT_DIR/Recipes" "$APP_RESOURCES/Recipes"
+for LPROJ in "$ROOT_DIR"/LicourApp/Resources/*.lproj; do
+  [ -d "$LPROJ" ] || continue
+  DEST_LPROJ="$APP_RESOURCES/$(basename "$LPROJ")"
+  mkdir -p "$DEST_LPROJ"
+  if [ -f "$LPROJ/Localizable.strings" ]; then
+    cp "$LPROJ/Localizable.strings" "$DEST_LPROJ/Localizable.strings"
+  fi
+done
+mkdir -p "$APP_RESOURCES/en.lproj"
 if [ -d "$ROOT_DIR/LicourApp/Resources/StudioIcons" ]; then
   cp -R "$ROOT_DIR/LicourApp/Resources/StudioIcons" "$APP_RESOURCES/StudioIcons"
 fi

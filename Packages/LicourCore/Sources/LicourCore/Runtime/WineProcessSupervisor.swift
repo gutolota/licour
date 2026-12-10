@@ -11,13 +11,13 @@ public enum WineProcessSupervisorError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .wineBinaryMissing(let url):
-            return "Binário do Wine não encontrado ou sem permissão de execução: \(url.path)"
+            return "Wine binary not found or not executable: \(url.path)"
         case .bottleDirectoryMissing(let url):
-            return "Diretório da bottle não encontrado: \(url.path)"
+            return "Bottle directory not found: \(url.path)"
         case .rosettaUnavailable:
-            return "Rosetta 2 (/usr/bin/arch) indisponível neste Mac."
+            return "Rosetta 2 (/usr/bin/arch) is unavailable on this Mac."
         case .launchFailed(let details):
-            return "Falha ao iniciar processo Wine: \(details)"
+            return "Failed to start Wine process: \(details)"
         }
     }
 }
@@ -209,7 +209,7 @@ public actor WineProcessSupervisor {
                 pid: pid,
                 executableName: execName,
                 stream: .system,
-                message: "Iniciado \(request.executable) (PID \(pid))"
+                message: "Started \(request.executable) (PID \(pid))"
             ),
             fileHandle: logFileHandle
         )
@@ -448,7 +448,7 @@ public actor WineProcessSupervisor {
                 pid: record.info.pid,
                 executableName: record.info.executableName,
                 stream: .system,
-                message: "Processo encerrado (código \(exitCode))"
+                message: "Process exited (code \(exitCode))"
             ),
             fileHandle: record.logFileHandle
         )

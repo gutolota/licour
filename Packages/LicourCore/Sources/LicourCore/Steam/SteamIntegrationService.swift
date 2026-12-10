@@ -11,15 +11,15 @@ public enum SteamIntegrationError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .steamNotInstalled(let bottle):
-            return "Steam (steam.exe) não encontrada na bottle '\(bottle.name)' em \(bottle.defaultSteamDirectoryURL.path)."
+            return "Steam (steam.exe) not found in bottle '\(bottle.name)' at \(bottle.defaultSteamDirectoryURL.path)."
         case .noSteamBottleAvailable:
-            return "Nenhuma bottle acessível com Steam instalada foi encontrada."
+            return "No accessible bottle with Steam installed was found."
         case .noEngineAvailable(let bottle):
-            return "Nenhum engine Wine disponível para executar a bottle '\(bottle.name)'."
+            return "No Wine engine available to run bottle '\(bottle.name)'."
         case .gameNotFound(let appID):
-            return "Jogo Steam AppID \(appID) não encontrado em nenhuma bottle acessível."
+            return "Steam game AppID \(appID) not found in any accessible bottle."
         case .invalidSteamLibrary(let url):
-            return "Diretório não parece ser uma biblioteca Steam (pasta 'steamapps' ausente): \(url.path)"
+            return "Directory does not look like a Steam library (missing 'steamapps' folder): \(url.path)"
         }
     }
 }

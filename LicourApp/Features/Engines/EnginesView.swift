@@ -18,12 +18,12 @@ struct EnginesView: View {
         .navigationTitle("Engines")
         .toolbar {
             ToolbarItemGroup {
-                Button("Importar D3DMetal...", systemImage: "square.and.arrow.down") {
+                Button("Import D3DMetal…", systemImage: "square.and.arrow.down") {
                     Task { await appState.importD3DMetalViaPanel() }
                 }
                 .disabled(appState.isBusy)
 
-                Button("Atualizar", systemImage: "arrow.clockwise") {
+                Button("Refresh", systemImage: "arrow.clockwise") {
                     Task { await appState.refreshRuntimeState() }
                 }
             }
@@ -32,30 +32,30 @@ struct EnginesView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Engines & Camadas Gráficas")
+            Text("Engines & Graphics Layers")
                 .font(.title2.bold())
-            Text("Base 100% open-source com WineCX + DXMT/DXVK por padrão, além de detecção e importação local opcional de D3DMetal/GPTK.")
+            Text("A 100% open-source stack with WineCX + DXMT/DXVK by default, plus optional detection and local import of D3DMetal/GPTK.")
                 .foregroundStyle(.secondary)
         }
     }
 
     private var importControlsSection: some View {
-        GroupBox("Importar Engine Local (.tar.xz / .tar.gz / Pasta)") {
+        GroupBox("Import Local Engine (.tar.xz / .tar.gz / Folder)") {
             HStack(spacing: 10) {
-                TextField("Nome", text: $appState.importEngineName)
+                TextField("Name", text: $appState.importEngineName)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 180)
-                TextField("Versão", text: $appState.importEngineVersion)
+                TextField("Version", text: $appState.importEngineVersion)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 110)
-                Picker("Tipo", selection: $appState.importEngineKind) {
+                Picker("Type", selection: $appState.importEngineKind) {
                     ForEach(EngineKind.allCases) { kind in
                         Text(kind.displayName).tag(kind)
                     }
                 }
                 .frame(width: 210)
                 Spacer()
-                Button("Selecionar Arquivo / Pasta...") {
+                Button("Choose File or Folder…") {
                     Task { await appState.importEngineViaPanel() }
                 }
                 .buttonStyle(.borderedProminent)
@@ -65,9 +65,9 @@ struct EnginesView: View {
     }
 
     private var installedEnginesSection: some View {
-        GroupBox("Engines Instalados no Licour (\(appState.installedEngines.count))") {
+        GroupBox("Engines Installed in Licour (\(appState.installedEngines.count))") {
             if appState.installedEngines.isEmpty {
-                Text("Nenhum engine instalado ainda. Baixe pelo catálogo abaixo ou importe um arquivo/pasta.")
+                Text("No engines installed yet. Download one from the catalog below or import a file or folder.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
@@ -84,7 +84,7 @@ struct EnginesView: View {
                                         .padding(.vertical, 2)
                                         .background(.secondary.opacity(0.15), in: Capsule())
                                     if engine.supportsDXMT {
-                                        Text("DXMT \(engine.dxmtVersion ?? "ativo")")
+                                        Text("DXMT \(engine.dxmtVersion ?? String(localized: "active"))")
                                             .font(.caption2)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
@@ -92,12 +92,12 @@ struct EnginesView: View {
                                             .foregroundStyle(.green)
                                     }
                                 }
-                                Text(engine.wineBinaryURL.path)
+                                Text(engine.wineBinaryURL.displayPath)
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button("Instalar DXMT Local...") {
+                            Button("Install Local DXMT…") {
                                 Task { await appState.installLocalDXMTViaPanel(into: engine) }
                             }
                             .buttonStyle(.bordered)
@@ -108,7 +108,7 @@ struct EnginesView: View {
                             }
                             .buttonStyle(.bordered)
 
-                            Button("Remover", role: .destructive) {
+                            Button("Remove", role: .destructive) {
                                 Task { await appState.deleteEngine(engine) }
                             }
                             .buttonStyle(.bordered)
@@ -122,14 +122,14 @@ struct EnginesView: View {
     }
 
     private var catalogSection: some View {
-        GroupBox("Catálogo Open-Source (\(appState.catalogEntries.count))") {
+        GroupBox("Open-Source Catalog (\(appState.catalogEntries.count))") {
             VStack(alignment: .leading, spacing: 12) {
                 if !appState.installedEngines.isEmpty {
                     HStack {
-                        Text("Engine alvo para camadas DXMT:")
+                        Text("Target engine for DXMT layers:")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Picker("Engine alvo", selection: $appState.selectedDXMTTargetEngineID) {
+                        Picker("Target Engine", selection: $appState.selectedDXMTTargetEngineID) {
                             ForEach(appState.installedEngines) { engine in
                                 Text("\(engine.name) (\(engine.version))").tag(engine.id)
                             }
@@ -144,7 +144,7 @@ struct EnginesView: View {
                             HStack(spacing: 8) {
                                 Text(entry.name)
                                     .font(.headline)
-                                Text(entry.githubRepo ?? "URL direta")
+                                Text(entry.githubRepo ?? String(localized: "Direct URL"))
                                     .font(.caption.monospaced())
                                     .foregroundStyle(.secondary)
                             }
@@ -155,7 +155,7 @@ struct EnginesView: View {
                             }
                         }
                         Spacer()
-                        Button("Baixar e Instalar") {
+                        Button("Download & Install") {
                             Task { await appState.downloadCatalogItem(entry) }
                         }
                         .buttonStyle(.borderedProminent)
@@ -169,18 +169,18 @@ struct EnginesView: View {
     }
 
     private var localLayersSection: some View {
-        GroupBox("Camadas Locais & D3DMetal") {
+        GroupBox("Local Layers & D3DMetal") {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    LabeledContent("D3DMetal importado", value: appState.d3dmetalPath?.path ?? "Não importado (opcional)")
+                    LabeledContent("Imported D3DMetal", value: appState.d3dmetalPath?.displayPath ?? String(localized: "Not imported (optional)"))
                     Spacer()
                     if let d3dmetalPath = appState.d3dmetalPath {
-                        Button("Abrir no Finder") {
+                        Button("Show in Finder") {
                             appState.revealInFinder(d3dmetalPath)
                         }
                         .buttonStyle(.bordered)
                     } else {
-                        Button("Importar D3DMetal / GPTK...") {
+                        Button("Import D3DMetal / GPTK…") {
                             Task { await appState.importD3DMetalViaPanel() }
                         }
                         .buttonStyle(.bordered)
@@ -189,10 +189,10 @@ struct EnginesView: View {
 
                 Divider()
 
-                Text("Engines locais detectados (\(appState.detectedEngines.count))")
+                Text("Detected Local Engines (\(appState.detectedEngines.count))")
                     .font(.subheadline.bold())
                 if appState.detectedEngines.isEmpty {
-                    Text("Nenhuma instalação local de CrossOver, Sikarugir ou Wineskin encontrada.")
+                    Text("No local CrossOver, Sikarugir, or Wineskin installation found.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -201,12 +201,12 @@ struct EnginesView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(detected.name)
                                     .font(.subheadline)
-                                Text(detected.wineBinaryURL.path)
+                                Text(detected.wineBinaryURL.displayPath)
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button("Importar para o Licour") {
+                            Button("Import into Licour") {
                                 Task { await appState.importDetectedLocalEngine(detected) }
                             }
                             .buttonStyle(.bordered)

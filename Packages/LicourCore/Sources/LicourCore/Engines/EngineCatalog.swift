@@ -66,13 +66,13 @@ public enum EngineCatalogError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .catalogNotFound(let url):
-            return "Catálogo de engines não encontrado em \(url.path)."
+            return "Engine catalog not found at \(url.path)."
         case .noDownloadSource(let id):
-            return "Entrada '\(id)' não possui downloadURL nem githubRepo configurado."
+            return "Entry '\(id)' has neither downloadURL nor githubRepo configured."
         case .githubAPIError(let code, let repo):
-            return "GitHub Releases API retornou HTTP \(code) para '\(repo)'."
+            return "GitHub Releases API returned HTTP \(code) for '\(repo)'."
         case .matchingAssetNotFound(let repo, let pattern):
-            return "Nenhum asset compatível com '\(pattern)' encontrado na última release de '\(repo)'."
+            return "No asset matching '\(pattern)' found in the latest release of '\(repo)'."
         }
     }
 }

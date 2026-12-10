@@ -53,9 +53,9 @@ public enum SyncMode: String, Codable, Sendable, CaseIterable, Identifiable {
 
     public var displayName: String {
         switch self {
-        case .msync: return "MSync (Recomendado)"
+        case .msync: return "MSync (Recommended)"
         case .esync: return "ESync"
-        case .none: return "Desativado"
+        case .none: return "Disabled"
         }
     }
 }
