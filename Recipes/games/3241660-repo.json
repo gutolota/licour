@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "steam-3241660-repo",
+  "steamAppID": 3241660,
+  "name": "R.E.P.O.",
+  "graphicsBackend": "dxmt",
+  "syncMode": "msync",
+  "disableSteamOverlay": true,
+  "dllOverrides": {
+    "gameoverlayrenderer64": "disabled",
+    "gameoverlayrenderer": "disabled"
+  },
+  "environmentVariables": {
+    "WINEMSYNC": "1"
+  },
+  "launchArguments": [],
+  "executableRelativePath": "REPO.exe",
+  "notes": "Isola o Steam Overlay (gameoverlayrenderer64/gameoverlayrenderer) para evitar deadlocks e crashes em multiplayer ao abrir convites. Recomenda-se entrar em salas via roteamento steam://joinlobby/... pelo Licour ou pela lista de Amigos da Steam fora do overlay."
+}

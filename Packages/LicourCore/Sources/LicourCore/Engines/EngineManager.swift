@@ -1,0 +1,609 @@
+import CryptoKit
+import Foundation
+
+/// Errors raised by `EngineManager`.
+public enum EngineManagerError: Error, LocalizedError, Sendable {
+    case sourceNotFound(URL)
+    case unsupportedArchiveFormat(String)
+    case extractionFailed(status: Int32, details: String)
+    case wineBinaryNotFound(URL)
+    case engineNotFound(String)
+    case invalidDXMTStructure(URL)
+    case d3dmetalFrameworkNotFound(URL)
+    case checksumMismatch(expected: String, actual: String)
+    case downloadFailed(statusCode: Int, url: URL)
+    case invalidCatalogCategory(expected: EngineCatalogCategory, actual: EngineCatalogCategory)
+
+    public var errorDescription: String? {
+        switch self {
+        case .sourceNotFound(let url):
+            return "Arquivo ou diretório de origem não encontrado: \(url.path)"
+        case .unsupportedArchiveFormat(let ext):
+            return "Formato de arquivo não suportado para extração automática: .\(ext)"
+        case .extractionFailed(let status, let details):
+            return "Falha ao extrair arquivo (código \(status)): \(details)"
+        case .wineBinaryNotFound(let url):
+            return "Binário executável bin/wine ou bin/wine64 não encontrado em \(url.path)."
+        case .engineNotFound(let id):
+            return "Engine '\(id)' não encontrado no índice do Licour."
+        case .invalidDXMTStructure(let url):
+            return "Estrutura DXMT inválida em \(url.path): esperado diretório 'x86_64-windows'."
+        case .d3dmetalFrameworkNotFound(let url):
+            return "D3DMetal.framework não encontrado dentro de \(url.path)."
+        case .checksumMismatch(let expected, let actual):
+            return "SHA-256 inválido (esperado \(expected), obtido \(actual))."
+        case .downloadFailed(let status, let url):
+            return "Download falhou (HTTP \(status)) para \(url.absoluteString)."
+        case .invalidCatalogCategory(let expected, let actual):
+            return "Categoria incompatível no catálogo: esperado '\(expected.rawValue)', obtido '\(actual.rawValue)'."
+        }
+    }
+}
+
+/// Manages WineCX/Wine engines, DXMT overlays, and local D3DMetal imports.
+public actor EngineManager {
+    public let paths: LicourPaths
+
+    public init(paths: LicourPaths = LicourPaths()) {
+        self.paths = paths
+    }
+
+    // MARK: - Persistence & Queries
+
+    public func listEngines() throws -> [InstalledEngine] {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: paths.enginesIndexFile.path) else {
+            return []
+        }
+        let data = try Data(contentsOf: paths.enginesIndexFile)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode([InstalledEngine].self, from: data)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    public func engine(id: String) throws -> InstalledEngine? {
+        try listEngines().first { $0.id == id }
+    }
+
+    private func saveEngines(_ engines: [InstalledEngine]) throws {
+        try FileManager.default.createDirectory(at: paths.baseDirectory, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(engines)
+        try data.write(to: paths.enginesIndexFile, options: .atomic)
+    }
+
+    // MARK: - Local Detection
+
+    /// Performs a read-only scan for existing CrossOver, Sikarugir, or Wineskin Wine installations on disk.
+    public func detectLocalEngines() -> [InstalledEngine] {
+        let fm = FileManager.default
+        let home = NSHomeDirectory()
+        var detected: [InstalledEngine] = []
+
+        // 1. CrossOver (/Applications and ~/Applications)
+        let crossoverCandidates = [
+            URL(fileURLWithPath: "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver", isDirectory: true),
+            URL(fileURLWithPath: "\(home)/Applications/CrossOver.app/Contents/SharedSupport/CrossOver", isDirectory: true)
+        ]
+        for (idx, crossoverRoot) in crossoverCandidates.enumerated() {
+            if let wineBin = findWineBinary(inRoot: crossoverRoot) {
+                let hasDXMT = fm.fileExists(atPath: crossoverRoot.appendingPathComponent("lib/dxmt").path)
+                let hasD3DMetal = fm.fileExists(atPath: crossoverRoot.appendingPathComponent("lib64/apple_gptk").path)
+                    || fm.fileExists(atPath: crossoverRoot.appendingPathComponent("lib/apple_gptk").path)
+                detected.append(
+                    InstalledEngine(
+                        id: idx == 0 ? "detected-crossover" : "detected-crossover-user",
+                        name: idx == 0 ? "CrossOver (Local)" : "CrossOver (User)",
+                        version: "detected",
+                        kind: .wineCX,
+                        source: .detectedLocal,
+                        rootURL: crossoverRoot,
+                        wineBinaryURL: wineBin,
+                        supportsDXMT: hasDXMT,
+                        supportsD3DMetal: hasD3DMetal
+                    )
+                )
+            }
+        }
+
+        // 2. Sikarugir wrappers (`~/Applications/Sikarugir/*.app/Contents/SharedSupport/wine`)
+        let sikarugirWrappersDir = URL(fileURLWithPath: "\(home)/Applications/Sikarugir", isDirectory: true)
+        if let wrappers = try? fm.contentsOfDirectory(
+            at: sikarugirWrappersDir,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) {
+            for wrapper in wrappers where wrapper.pathExtension == "app" {
+                let wineRoot = wrapper.appendingPathComponent("Contents/SharedSupport/wine", isDirectory: true)
+                if let wineBin = findWineBinary(inRoot: wineRoot) {
+                    let hasDXMT = checkDXMTInstalled(in: wineRoot)
+                    let hasD3DMetal = fm.fileExists(
+                        atPath: wrapper.appendingPathComponent("Contents/SharedSupport/renderer/d3dmetal/external/D3DMetal.framework").path
+                    )
+                    detected.append(
+                        InstalledEngine(
+                            id: "detected-wrapper-\(Self.slugify(wrapper.deletingPathExtension().lastPathComponent))",
+                            name: "\(wrapper.deletingPathExtension().lastPathComponent) (Sikarugir Wrapper)",
+                            version: "detected",
+                            kind: .wineCX,
+                            source: .detectedLocal,
+                            rootURL: wineRoot,
+                            wineBinaryURL: wineBin,
+                            supportsDXMT: hasDXMT,
+                            supportsD3DMetal: hasD3DMetal
+                        )
+                    )
+                }
+            }
+        }
+
+        // 2. Sikarugir / Wineskin Engines directories
+        let engineDirs: [(prefix: String, dir: URL)] = [
+            ("sikarugir", URL(fileURLWithPath: "\(home)/Library/Application Support/Sikarugir/Engines", isDirectory: true)),
+            ("wineskin", URL(fileURLWithPath: "\(home)/Library/Application Support/Wineskin/Engines", isDirectory: true))
+        ]
+
+        for (prefix, dir) in engineDirs where fm.fileExists(atPath: dir.path) {
+            guard let children = try? fm.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+
+            for child in children {
+                if let resolved = resolveEngineRoot(inside: child, maxDepth: 3) {
+                    let hasDXMT = checkDXMTInstalled(in: resolved.rootURL)
+                    detected.append(
+                        InstalledEngine(
+                            id: "detected-\(prefix)-\(Self.slugify(child.lastPathComponent))",
+                            name: "\(child.lastPathComponent) (\(prefix.capitalized))",
+                            version: "detected",
+                            kind: .wineCX,
+                            source: .detectedLocal,
+                            rootURL: resolved.rootURL,
+                            wineBinaryURL: resolved.wineBinaryURL,
+                            supportsDXMT: hasDXMT,
+                            supportsD3DMetal: false
+                        )
+                    )
+                }
+            }
+        }
+
+        return detected
+    }
+
+    // MARK: - Import / Extraction
+
+    /// Imports an engine from a directory or archive (`.tar.xz`, `.tar.gz`, `.tgz`, `.tar`).
+    public func importEngine(
+        from sourceURL: URL,
+        name: String,
+        version: String,
+        kind: EngineKind = .wineCX,
+        source: EngineSource = .localImport
+    ) throws -> InstalledEngine {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: sourceURL.path) else {
+            throw EngineManagerError.sourceNotFound(sourceURL)
+        }
+
+        try fm.createDirectory(at: paths.enginesDirectory, withIntermediateDirectories: true)
+
+        let slug = Self.slugify("\(name)-\(version)")
+        let uniqueSuffix = UUID().uuidString.prefix(6).lowercased()
+        let engineID = "\(slug)-\(uniqueSuffix)"
+        let destinationRoot = paths.enginesDirectory.appendingPathComponent(engineID, isDirectory: true)
+        if fm.fileExists(atPath: destinationRoot.path) {
+            try fm.removeItem(at: destinationRoot)
+        }
+        try fm.createDirectory(at: destinationRoot, withIntermediateDirectories: true)
+
+        var isDir: ObjCBool = false
+        fm.fileExists(atPath: sourceURL.path, isDirectory: &isDir)
+
+        do {
+            if isDir.boolValue {
+                let stageURL = destinationRoot.appendingPathComponent("imported", isDirectory: true)
+                try fm.copyItem(at: sourceURL, to: stageURL)
+            } else {
+                try extractArchive(at: sourceURL, to: destinationRoot)
+            }
+
+            guard let resolved = resolveEngineRoot(inside: destinationRoot, maxDepth: 5) else {
+                throw EngineManagerError.wineBinaryNotFound(destinationRoot)
+            }
+
+            stripQuarantine(at: destinationRoot)
+            let hasDXMT = checkDXMTInstalled(in: resolved.rootURL)
+            let engine = InstalledEngine(
+                id: engineID,
+                name: name,
+                version: version,
+                kind: kind,
+                source: source,
+                rootURL: resolved.rootURL,
+                wineBinaryURL: resolved.wineBinaryURL,
+                supportsDXMT: hasDXMT,
+                supportsD3DMetal: false
+            )
+
+            var engines = try listEngines()
+            engines.append(engine)
+            try saveEngines(engines)
+            return engine
+        } catch {
+            try? fm.removeItem(at: destinationRoot)
+            throw error
+        }
+    }
+
+    // MARK: - DXMT & D3DMetal Layers
+
+    /// Installs DXMT (`x86_64-windows` + `x86_64-unix`) into an already imported engine.
+    public func installDXMT(
+        from sourceURL: URL,
+        intoEngineID engineID: String,
+        version: String
+    ) throws -> InstalledEngine {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: sourceURL.path) else {
+            throw EngineManagerError.sourceNotFound(sourceURL)
+        }
+        var engines = try listEngines()
+        guard let index = engines.firstIndex(where: { $0.id == engineID }) else {
+            throw EngineManagerError.engineNotFound(engineID)
+        }
+
+        let tempExtract = fm.temporaryDirectory.appendingPathComponent("licour-dxmt-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tempExtract) }
+
+        let inspectRoot: URL
+        var isDir: ObjCBool = false
+        fm.fileExists(atPath: sourceURL.path, isDirectory: &isDir)
+        if isDir.boolValue {
+            inspectRoot = sourceURL
+        } else {
+            try fm.createDirectory(at: tempExtract, withIntermediateDirectories: true)
+            try extractArchive(at: sourceURL, to: tempExtract)
+            inspectRoot = tempExtract
+        }
+
+        guard let winSrc = findDirectory(named: "x86_64-windows", inside: inspectRoot, maxDepth: 5) else {
+            throw EngineManagerError.invalidDXMTStructure(sourceURL)
+        }
+        let unixSrc = findDirectory(named: "x86_64-unix", inside: inspectRoot, maxDepth: 5)
+
+        let engine = engines[index]
+        let wineLibDir = engine.libDirectoryURL.appendingPathComponent("wine", isDirectory: true)
+        let winDest = wineLibDir.appendingPathComponent("x86_64-windows", isDirectory: true)
+        try copyDirectoryContents(from: winSrc, to: winDest)
+
+        if let unixSrc {
+            let unixDest = wineLibDir.appendingPathComponent("x86_64-unix", isDirectory: true)
+            try copyDirectoryContents(from: unixSrc, to: unixDest)
+        }
+
+        stripQuarantine(at: wineLibDir)
+        var updated = engine
+        updated.supportsDXMT = true
+        updated.dxmtVersion = version
+        engines[index] = updated
+        try saveEngines(engines)
+        return updated
+    }
+
+    /// Imports user-supplied Apple D3DMetal/GPTK files into `Engines/Layers/d3dmetal/`.
+    public func importD3DMetal(from sourceURL: URL) throws -> URL {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: sourceURL.path) else {
+            throw EngineManagerError.sourceNotFound(sourceURL)
+        }
+
+        let frameworkSrc: URL
+        if sourceURL.lastPathComponent == "D3DMetal.framework" {
+            frameworkSrc = sourceURL
+        } else if let found = findDirectory(named: "D3DMetal.framework", inside: sourceURL, maxDepth: 5) {
+            frameworkSrc = found
+        } else {
+            throw EngineManagerError.d3dmetalFrameworkNotFound(sourceURL)
+        }
+
+        let d3dmetalDest = paths.layersDirectory.appendingPathComponent("d3dmetal", isDirectory: true)
+        if fm.fileExists(atPath: d3dmetalDest.path) {
+            try fm.removeItem(at: d3dmetalDest)
+        }
+        try fm.createDirectory(at: d3dmetalDest, withIntermediateDirectories: true)
+
+        let frameworkDest = d3dmetalDest.appendingPathComponent("D3DMetal.framework", isDirectory: true)
+        try fm.copyItem(at: frameworkSrc, to: frameworkDest)
+
+        // Copy companion libs (e.g., libd3dshared.dylib, external/, wine/) if located alongside D3DMetal.framework
+        let parentDir = frameworkSrc.deletingLastPathComponent()
+        if let siblings = try? fm.contentsOfDirectory(at: parentDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for sibling in siblings where sibling.lastPathComponent != "D3DMetal.framework" {
+                let name = sibling.lastPathComponent
+                if name.contains("d3d") || name == "external" || name == "wine" {
+                    let target = d3dmetalDest.appendingPathComponent(name)
+                    if !fm.fileExists(atPath: target.path) {
+                        try? fm.copyItem(at: sibling, to: target)
+                    }
+                }
+            }
+        }
+
+        stripQuarantine(at: d3dmetalDest)
+        return d3dmetalDest
+    }
+
+    /// Returns the locally imported D3DMetal layer directory if present.
+    public func installedD3DMetalURL() -> URL? {
+        let dir = paths.layersDirectory.appendingPathComponent("d3dmetal", isDirectory: true)
+        let framework = dir.appendingPathComponent("D3DMetal.framework", isDirectory: true)
+        return FileManager.default.fileExists(atPath: framework.path) ? dir : nil
+    }
+
+    // MARK: - Download & Checksum
+
+    /// Computes and verifies a file's SHA-256 hex digest using streaming reads.
+    public func verifySHA256(fileURL: URL, expectedHex: String) throws -> Bool {
+        let actual = try computeSHA256Hex(fileURL: fileURL)
+        return actual.lowercased() == expectedHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    public func computeSHA256Hex(fileURL: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: fileURL)
+        defer { try? handle.close() }
+
+        var hasher = SHA256()
+        while autoreleasepool(invoking: {
+            let chunk = handle.readData(ofLength: 1024 * 1024)
+            if chunk.isEmpty {
+                return false
+            }
+            hasher.update(data: chunk)
+            return true
+        }) {}
+
+        let digest = hasher.finalize()
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Downloads a catalog engine entry, optionally verifies SHA-256, and installs it.
+    public func downloadAndInstall(
+        entry: EngineCatalogEntry,
+        catalogStore: EngineCatalogStore? = nil
+    ) async throws -> InstalledEngine {
+        guard entry.category == .engine else {
+            throw EngineManagerError.invalidCatalogCategory(expected: .engine, actual: entry.category)
+        }
+        let cachedFile = try await downloadCatalogEntry(entry, catalogStore: catalogStore)
+        let resolvedVersion = Self.deriveVersion(entryVersion: entry.version, fileURL: cachedFile)
+
+        return try importEngine(
+            from: cachedFile,
+            name: entry.name,
+            version: resolvedVersion,
+            kind: entry.kind,
+            source: .catalogDownload
+        )
+    }
+
+    /// Downloads a DXMT catalog entry, verifies optional SHA-256, and installs it into an existing engine.
+    public func downloadAndInstallDXMT(
+        entry: EngineCatalogEntry,
+        intoEngineID engineID: String,
+        catalogStore: EngineCatalogStore? = nil
+    ) async throws -> InstalledEngine {
+        guard entry.category == .dxmt else {
+            throw EngineManagerError.invalidCatalogCategory(expected: .dxmt, actual: entry.category)
+        }
+        let cachedFile = try await downloadCatalogEntry(entry, catalogStore: catalogStore)
+        let resolvedVersion = Self.deriveVersion(entryVersion: entry.version, fileURL: cachedFile)
+        return try installDXMT(from: cachedFile, intoEngineID: engineID, version: resolvedVersion)
+    }
+
+    private func downloadCatalogEntry(
+        _ entry: EngineCatalogEntry,
+        catalogStore: EngineCatalogStore?
+    ) async throws -> URL {
+        let store = catalogStore ?? EngineCatalogStore(catalogURL: paths.baseDirectory.appendingPathComponent("engines-catalog.json"))
+        let remoteURL = try await store.resolveDownloadURL(for: entry)
+
+        let fm = FileManager.default
+        try fm.createDirectory(at: paths.cacheDirectory, withIntermediateDirectories: true)
+
+        let (tempDownloadedURL, response) = try await URLSession.shared.download(from: remoteURL)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw EngineManagerError.downloadFailed(statusCode: http.statusCode, url: remoteURL)
+        }
+
+        let filename = remoteURL.lastPathComponent.isEmpty ? "\(entry.id).tar.xz" : remoteURL.lastPathComponent
+        let cachedFile = paths.cacheDirectory.appendingPathComponent(filename, isDirectory: false)
+        if fm.fileExists(atPath: cachedFile.path) {
+            try fm.removeItem(at: cachedFile)
+        }
+        try fm.moveItem(at: tempDownloadedURL, to: cachedFile)
+
+        if let expectedSHA = entry.sha256, !expectedSHA.isEmpty {
+            let actualSHA = try computeSHA256Hex(fileURL: cachedFile)
+            if actualSHA.lowercased() != expectedSHA.lowercased() {
+                throw EngineManagerError.checksumMismatch(expected: expectedSHA, actual: actualSHA)
+            }
+        }
+
+        return cachedFile
+    }
+
+    public func removeEngine(id: String, deleteFiles: Bool) throws {
+        var engines = try listEngines()
+        guard let index = engines.firstIndex(where: { $0.id == id }) else {
+            throw EngineManagerError.engineNotFound(id)
+        }
+        let removed = engines.remove(at: index)
+        try saveEngines(engines)
+
+        if deleteFiles {
+            let engineContainer = paths.enginesDirectory.appendingPathComponent(removed.id, isDirectory: true)
+            if FileManager.default.fileExists(atPath: engineContainer.path) {
+                try FileManager.default.removeItem(at: engineContainer)
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func extractArchive(at archiveURL: URL, to destination: URL) throws {
+        let lowerName = archiveURL.lastPathComponent.lowercased()
+        let process = Process()
+        var env = ProcessInfo.processInfo.environment
+        let existingPath = env["PATH"] ?? "/usr/bin:/bin"
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(existingPath)"
+        process.environment = env
+
+        if lowerName.hasSuffix(".tar.xz") || lowerName.hasSuffix(".txz") ||
+            lowerName.hasSuffix(".tar.gz") || lowerName.hasSuffix(".tgz") ||
+            lowerName.hasSuffix(".tar.bz2") || lowerName.hasSuffix(".tar") {
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+            process.arguments = ["-xf", archiveURL.path, "-C", destination.path]
+        } else if lowerName.hasSuffix(".tar.7z") || lowerName.hasSuffix(".7z") {
+            let sevenZipCandidates = ["/opt/homebrew/bin/7zz", "/opt/homebrew/bin/7z", "/usr/local/bin/7zz", "/usr/local/bin/7z"]
+            guard let bin = sevenZipCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+                throw EngineManagerError.unsupportedArchiveFormat("7z (instale p7zip/sevenzip via Homebrew ou extraia antes de importar)")
+            }
+            process.executableURL = URL(fileURLWithPath: bin)
+            process.arguments = ["x", archiveURL.path, "-o\(destination.path)", "-y"]
+        } else {
+            throw EngineManagerError.unsupportedArchiveFormat(archiveURL.pathExtension)
+        }
+
+        let stderrPipe = Pipe()
+        process.standardOutput = Pipe()
+        process.standardError = stderrPipe
+        try process.run()
+        process.waitUntilExit()
+
+        if process.terminationStatus != 0 {
+            let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+            let errText = String(data: errData, encoding: .utf8) ?? ""
+            throw EngineManagerError.extractionFailed(status: process.terminationStatus, details: errText)
+        }
+    }
+
+    private func resolveEngineRoot(inside directory: URL, maxDepth: Int) -> (rootURL: URL, wineBinaryURL: URL)? {
+        if let direct = findWineBinary(inRoot: directory) {
+            return (directory, direct)
+        }
+        guard maxDepth > 0 else { return nil }
+        guard let children = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else { return nil }
+
+        for child in children {
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: child.path, isDirectory: &isDir), isDir.boolValue {
+                if let match = resolveEngineRoot(inside: child, maxDepth: maxDepth - 1) {
+                    return match
+                }
+            }
+        }
+        return nil
+    }
+
+    private func findWineBinary(inRoot root: URL) -> URL? {
+        let fm = FileManager.default
+        let candidates = [
+            root.appendingPathComponent("bin/wine", isDirectory: false),
+            root.appendingPathComponent("bin/wine64", isDirectory: false),
+            root.appendingPathComponent("bin/wineloader64", isDirectory: false)
+        ]
+        return candidates.first { fm.isExecutableFile(atPath: $0.path) }
+    }
+
+    private func checkDXMTInstalled(in engineRoot: URL) -> Bool {
+        let fm = FileManager.default
+        let x64Win = engineRoot.appendingPathComponent("lib/wine/x86_64-windows", isDirectory: true)
+        return fm.fileExists(atPath: x64Win.appendingPathComponent("d3d11.dll").path)
+            && fm.fileExists(atPath: x64Win.appendingPathComponent("winemetal.dll").path)
+    }
+
+    private func findDirectory(named targetName: String, inside root: URL, maxDepth: Int) -> URL? {
+        let fm = FileManager.default
+        if root.lastPathComponent == targetName {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: root.path, isDirectory: &isDir), isDir.boolValue {
+                return root
+            }
+        }
+        guard maxDepth > 0 else { return nil }
+        guard let children = try? fm.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else { return nil }
+
+        for child in children {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: child.path, isDirectory: &isDir), isDir.boolValue {
+                if let match = findDirectory(named: targetName, inside: child, maxDepth: maxDepth - 1) {
+                    return match
+                }
+            }
+        }
+        return nil
+    }
+
+    private func copyDirectoryContents(from sourceDir: URL, to destinationDir: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: destinationDir, withIntermediateDirectories: true)
+        let items = try fm.contentsOfDirectory(at: sourceDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        for item in items {
+            let target = destinationDir.appendingPathComponent(item.lastPathComponent)
+            if fm.fileExists(atPath: target.path) {
+                try fm.removeItem(at: target)
+            }
+            try fm.copyItem(at: item, to: target)
+        }
+    }
+
+    private func stripQuarantine(at url: URL) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        process.arguments = ["-dr", "com.apple.quarantine", url.path]
+        process.standardOutput = Pipe()
+        process.standardError = Pipe()
+        try? process.run()
+        process.waitUntilExit()
+    }
+
+    private static func deriveVersion(entryVersion: String, fileURL: URL) -> String {
+        if entryVersion.lowercased() != "latest", !entryVersion.isEmpty {
+            return entryVersion
+        }
+        var name = fileURL.lastPathComponent
+        for suffix in [".tar.xz", ".tar.gz", ".tar.bz2", ".tar.7z", ".txz", ".tgz", ".tar", ".7z"] {
+            if name.lowercased().hasSuffix(suffix) {
+                name = String(name.dropLast(suffix.count))
+                break
+            }
+        }
+        if name.lowercased().hasPrefix("dxmt-") {
+            return String(name.dropFirst(5))
+        }
+        return name.isEmpty ? entryVersion : name
+    }
+
+    private static func slugify(_ input: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        let mapped = input.lowercased().unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" }
+        let collapsed = String(mapped)
+            .split(separator: "-")
+            .joined(separator: "-")
+        return collapsed.isEmpty ? "engine" : collapsed
+    }
+}

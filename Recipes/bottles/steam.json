@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "steam",
+  "name": "Steam",
+  "windowsVersion": "win10",
+  "graphicsBackend": "dxmt",
+  "syncMode": "msync",
+  "installer": {
+    "downloadURL": "https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe",
+    "filename": "SteamSetup.exe",
+    "arguments": [
+      "/S"
+    ],
+    "executableAfterInstall": "C:\\Program Files (x86)\\Steam\\steam.exe"
+  },
+  "steamOptions": {
+    "registerURLScheme": true,
+    "disableOverlayByDefault": false,
+    "disableCEFGPUAcceleration": true,
+    "extraLaunchArguments": [
+      "-no-dwrite"
+    ]
+  },
+  "environmentVariables": {
+    "WINEMSYNC": "1"
+  },
+  "dllOverrides": {},
+  "notes": "Configura uma bottle Windows 10 x64 com DXMT (D3D11 para Metal) e MSync para reduzir travamentos de threads. A aceleração de GPU do CEF da Steam e DirectWrite são desativados por padrão para evitar janelas pretas ou crashes do steamwebhelper sob WineCX."
+}

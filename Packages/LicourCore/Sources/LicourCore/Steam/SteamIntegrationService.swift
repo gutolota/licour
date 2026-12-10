@@ -1,0 +1,422 @@
+import Foundation
+
+/// Errors thrown by `SteamIntegrationService`.
+public enum SteamIntegrationError: Error, LocalizedError, Sendable {
+    case steamNotInstalled(Bottle)
+    case noSteamBottleAvailable
+    case noEngineAvailable(Bottle)
+    case gameNotFound(appID: Int)
+    case invalidSteamLibrary(URL)
+
+    public var errorDescription: String? {
+        switch self {
+        case .steamNotInstalled(let bottle):
+            return "Steam (steam.exe) não encontrada na bottle '\(bottle.name)' em \(bottle.defaultSteamDirectoryURL.path)."
+        case .noSteamBottleAvailable:
+            return "Nenhuma bottle acessível com Steam instalada foi encontrada."
+        case .noEngineAvailable(let bottle):
+            return "Nenhum engine Wine disponível para executar a bottle '\(bottle.name)'."
+        case .gameNotFound(let appID):
+            return "Jogo Steam AppID \(appID) não encontrado em nenhuma bottle acessível."
+        case .invalidSteamLibrary(let url):
+            return "Diretório não parece ser uma biblioteca Steam (pasta 'steamapps' ausente): \(url.path)"
+        }
+    }
+}
+
+/// Outcome of routing an incoming `steam://` URL into a Wine Steam bottle.
+public struct SteamURLDispatchResult: Sendable {
+    public let bottle: Bottle
+    public let action: SteamURLAction
+    public let launchedArguments: [String]
+    public let processInfo: ManagedProcessInfo
+
+    public init(
+        bottle: Bottle,
+        action: SteamURLAction,
+        launchedArguments: [String],
+        processInfo: ManagedProcessInfo
+    ) {
+        self.bottle = bottle
+        self.action = action
+        self.launchedArguments = launchedArguments
+        self.processInfo = processInfo
+    }
+}
+
+/// Orchestrates Steam client launches, per-AppID game launches, and `steam://` URL dispatch.
+public actor SteamIntegrationService {
+    public let paths: LicourPaths
+    public let engineManager: EngineManager
+    public let bottleManager: BottleManager
+    public let supervisor: WineProcessSupervisor
+    public let libraryScanner: SteamLibraryScanner
+
+    public init(
+        paths: LicourPaths = LicourPaths(),
+        engineManager: EngineManager? = nil,
+        bottleManager: BottleManager? = nil,
+        supervisor: WineProcessSupervisor? = nil,
+        libraryScanner: SteamLibraryScanner = SteamLibraryScanner()
+    ) {
+        self.paths = paths
+        self.engineManager = engineManager ?? EngineManager(paths: paths)
+        self.bottleManager = bottleManager ?? BottleManager(paths: paths)
+        self.supervisor = supervisor ?? WineProcessSupervisor(paths: paths)
+        self.libraryScanner = libraryScanner
+    }
+
+    public nonisolated func steamExecutableURL(in bottle: Bottle) -> URL {
+        bottle.defaultSteamDirectoryURL.appendingPathComponent("steam.exe", isDirectory: false)
+    }
+
+    public nonisolated func isSteamInstalled(in bottle: Bottle) -> Bool {
+        FileManager.default.fileExists(atPath: steamExecutableURL(in: bottle).path)
+    }
+
+    public nonisolated func hasRememberedSteamLogin(in bottle: Bottle) -> Bool {
+        let loginUsersURL = bottle.defaultSteamDirectoryURL
+            .appendingPathComponent("config/loginusers.vdf", isDirectory: false)
+        guard FileManager.default.fileExists(atPath: loginUsersURL.path),
+              let content = try? String(contentsOf: loginUsersURL, encoding: .utf8) else {
+            return false
+        }
+        if let parsed = try? VDFParser().parse(content) {
+            let usersNode = parsed[caseInsensitive: "users"] ?? parsed
+            if let dict = usersNode.dictionaryValue {
+                for (_, node) in dict {
+                    let remember = node[caseInsensitive: "RememberPassword"]?.stringValue == "1"
+                    let recent = node[caseInsensitive: "MostRecent"]?.stringValue == "1"
+                    if remember || recent {
+                        return true
+                    }
+                }
+            }
+        }
+        return content.contains("\"RememberPassword\"\t\t\"1\"") || content.contains("\"MostRecent\"\t\t\"1\"")
+    }
+
+    public nonisolated func hasActiveSteamRegistryUser(in bottle: Bottle) -> Bool {
+        let userRegURL = bottle.path.appendingPathComponent("user.reg", isDirectory: false)
+        let data: Data
+        do {
+            data = try Data(contentsOf: userRegURL)
+        } catch {
+            return false
+        }
+        let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+        var inActiveProcessSection = false
+        for rawLine in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("[") {
+                if inActiveProcessSection {
+                    break
+                }
+                let lowered = line.lowercased()
+                if lowered.hasPrefix("[software\\\\valve\\\\steam\\\\activeprocess]")
+                    || lowered.hasPrefix("[software\\valve\\steam\\activeprocess]") {
+                    inActiveProcessSection = true
+                }
+                continue
+            }
+            if inActiveProcessSection && line.lowercased().hasPrefix("\"activeuser\"=dword:") {
+                let hexPart = line.split(separator: ":", maxSplits: 1).last.map(String.init) ?? ""
+                let normalized = hexPart.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return !normalized.isEmpty && normalized != "00000000" && normalized != "0"
+            }
+        }
+        return false
+    }
+
+    private nonisolated func ensureSteamAppIDFile(appID: Int, in directory: URL) {
+        let fileURL = directory.appendingPathComponent("steam_appid.txt", isDirectory: false)
+        guard !FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        try? "\(appID)\n".write(to: fileURL, atomically: true, encoding: .utf8)
+    }
+
+    public func resolveEngine(for bottle: Bottle) async throws -> InstalledEngine {
+        if let engineID = bottle.configuration.engineID,
+           let configured = try await engineManager.engine(id: engineID) {
+            return configured
+        }
+        if let fallback = try await engineManager.listEngines().first {
+            return fallback
+        }
+        throw SteamIntegrationError.noEngineAvailable(bottle)
+    }
+
+    /// Launches `steam.exe` inside `bottle` with configured Steam stability flags and optional recipe overrides.
+    @discardableResult
+    public func launchSteam(
+        in bottle: Bottle,
+        engine: InstalledEngine? = nil,
+        extraArguments: [String] = [],
+        gameRecipe: GameRecipe? = nil,
+        useRosetta: Bool = true
+    ) async throws -> ManagedProcessInfo {
+        guard isSteamInstalled(in: bottle) else {
+            throw SteamIntegrationError.steamNotInstalled(bottle)
+        }
+        let resolvedEngine: InstalledEngine
+        if let engine {
+            resolvedEngine = engine
+        } else {
+            resolvedEngine = try await resolveEngine(for: bottle)
+        }
+
+        let steamExe = steamExecutableURL(in: bottle)
+        let baseArgs = bottle.configuration.steamOptions?.effectiveLaunchArguments
+            ?? ["-no-dwrite", "-cef-disable-gpu"]
+        let d3dmetalURL = await engineManager.installedD3DMetalURL()
+
+        return try await supervisor.launch(
+            LaunchRequest(
+                bottle: bottle,
+                engine: resolvedEngine,
+                executable: steamExe.path,
+                arguments: baseArgs + extraArguments,
+                gameRecipe: gameRecipe,
+                workingDirectory: steamExe.deletingLastPathComponent(),
+                useRosetta: useRosetta,
+                isSteamClient: true,
+                d3dmetalLayerURL: d3dmetalURL
+            )
+        )
+    }
+
+    /// Launches a discovered Steam game, automatically applying its `GameRecipe` and SteamAppId env vars.
+    @discardableResult
+    public func launchGame(
+        _ game: InstalledGame,
+        mode: GameLaunchMode = .smartSteamFirst,
+        recipeStore: RecipeStore? = nil,
+        extraArguments: [String] = [],
+        useRosetta: Bool = true
+    ) async throws -> ManagedProcessInfo {
+        guard let bottle = try await bottleManager.bottle(idOrName: game.bottleID.uuidString) else {
+            throw BottleManagerError.bottleNotFound(game.bottleID.uuidString)
+        }
+
+        let engine = try await resolveEngine(for: bottle)
+        let effectiveRecipe = game.appliedRecipe ?? (try? recipeStore?.gameRecipe(forSteamAppID: game.manifest.appID))
+        let steamEnv: [String: String] = [
+            "SteamAppId": "\(game.manifest.appID)",
+            "SteamGameId": "\(game.manifest.appID)"
+        ]
+        let d3dmetalURL = await engineManager.installedD3DMetalURL()
+
+        switch mode {
+        case .smartSteamFirst:
+            let running = await supervisor.runningProcesses(forBottle: bottle.id)
+            let steamWarm = running.contains {
+                $0.isSteamClient && Date().timeIntervalSince($0.startedAt) >= 8
+            }
+            let steamReady = steamWarm
+                && hasRememberedSteamLogin(in: bottle)
+                && hasActiveSteamRegistryUser(in: bottle)
+
+            if steamReady, let exeURL = GameLibraryService().resolvePrimaryExecutable(for: game) {
+                ensureSteamAppIDFile(appID: game.manifest.appID, in: exeURL.deletingLastPathComponent())
+                return try await supervisor.launch(
+                    LaunchRequest(
+                        bottle: bottle,
+                        engine: engine,
+                        executable: exeURL.path,
+                        arguments: (effectiveRecipe?.launchArguments ?? []) + extraArguments,
+                        gameRecipe: effectiveRecipe,
+                        workingDirectory: exeURL.deletingLastPathComponent(),
+                        useRosetta: useRosetta,
+                        isSteamClient: false,
+                        extraEnvironment: steamEnv,
+                        d3dmetalLayerURL: d3dmetalURL
+                    )
+                )
+            }
+
+            let steamArgs = ["-applaunch", "\(game.manifest.appID)"]
+                + (effectiveRecipe?.launchArguments ?? [])
+                + extraArguments
+            return try await launchSteam(
+                in: bottle,
+                engine: engine,
+                extraArguments: steamArgs,
+                gameRecipe: effectiveRecipe,
+                useRosetta: useRosetta
+            )
+
+        case .directExecutablePreferred:
+            if let exeURL = GameLibraryService().resolvePrimaryExecutable(for: game) {
+                ensureSteamAppIDFile(appID: game.manifest.appID, in: exeURL.deletingLastPathComponent())
+                let running = await supervisor.runningProcesses(forBottle: bottle.id)
+                if !running.contains(where: { $0.isSteamClient }) && isSteamInstalled(in: bottle) {
+                    _ = try? await launchSteam(
+                        in: bottle,
+                        engine: engine,
+                        extraArguments: ["-silent"],
+                        gameRecipe: effectiveRecipe,
+                        useRosetta: useRosetta
+                    )
+                }
+
+                return try await supervisor.launch(
+                    LaunchRequest(
+                        bottle: bottle,
+                        engine: engine,
+                        executable: exeURL.path,
+                        arguments: (effectiveRecipe?.launchArguments ?? []) + extraArguments,
+                        gameRecipe: effectiveRecipe,
+                        workingDirectory: exeURL.deletingLastPathComponent(),
+                        useRosetta: useRosetta,
+                        isSteamClient: false,
+                        extraEnvironment: steamEnv,
+                        d3dmetalLayerURL: d3dmetalURL
+                    )
+                )
+            }
+
+            let steamArgs = ["-applaunch", "\(game.manifest.appID)"]
+                + (effectiveRecipe?.launchArguments ?? [])
+                + extraArguments
+            return try await launchSteam(
+                in: bottle,
+                engine: engine,
+                extraArguments: steamArgs,
+                gameRecipe: effectiveRecipe,
+                useRosetta: useRosetta
+            )
+
+        case .viaSteamClient:
+            let steamArgs = ["-applaunch", "\(game.manifest.appID)"]
+                + (effectiveRecipe?.launchArguments ?? [])
+                + extraArguments
+            return try await launchSteam(
+                in: bottle,
+                engine: engine,
+                extraArguments: steamArgs,
+                gameRecipe: effectiveRecipe,
+                useRosetta: useRosetta
+            )
+        }
+    }
+
+    /// Parses and dispatches an incoming `steam://` URL to the best-matching Steam bottle.
+    @discardableResult
+    public func dispatchSteamURL(
+        _ url: URL,
+        preferredBottleID: UUID? = nil,
+        recipeStore: RecipeStore? = nil,
+        useRosetta: Bool = true
+    ) async throws -> SteamURLDispatchResult {
+        let action = try SteamURLRouter.parse(url)
+        let steamArgs = SteamURLRouter.steamLaunchArguments(for: action, originalURL: url)
+
+        let targetAppID: Int?
+        switch action {
+        case .joinLobby(let appID, _, _), .runGame(let appID):
+            targetAppID = appID
+        case .connect, .openFriends, .raw:
+            targetAppID = nil
+        }
+
+        let statuses = try await bottleManager.listBottleStatuses()
+        let accessibleSteamBottles = statuses
+            .filter { $0.isAccessibleOnDisk && isSteamInstalled(in: $0.bottle) }
+            .map(\.bottle)
+
+        let selectedBottle: Bottle?
+        if let preferredBottleID {
+            selectedBottle = accessibleSteamBottles.first { $0.id == preferredBottleID }
+        } else if let targetAppID {
+            var matched: Bottle?
+            for candidate in accessibleSteamBottles {
+                let manifests = (try? libraryScanner.scanInstalledGames(inBottle: candidate.path)) ?? []
+                if manifests.contains(where: { $0.appID == targetAppID }) {
+                    matched = candidate
+                    break
+                }
+            }
+            selectedBottle = matched ?? accessibleSteamBottles.first
+        } else {
+            selectedBottle = accessibleSteamBottles.first
+        }
+
+        guard let targetBottle = selectedBottle else {
+            throw SteamIntegrationError.noSteamBottleAvailable
+        }
+
+        let gameRecipe = targetAppID.flatMap { try? recipeStore?.gameRecipe(forSteamAppID: $0) }
+        let processInfo = try await launchSteam(
+            in: targetBottle,
+            extraArguments: steamArgs,
+            gameRecipe: gameRecipe,
+            useRosetta: useRosetta
+        )
+
+        return SteamURLDispatchResult(
+            bottle: targetBottle,
+            action: action,
+            launchedArguments: steamArgs,
+            processInfo: processInfo
+        )
+    }
+
+    /// Non-destructively registers an external macOS Steam folder (e.g., Sikarugir or external SSD)
+    /// into `libraryfolders.vdf` of `bottle` using a `Z:` Windows path.
+    public nonisolated func linkExternalSteamLibrary(_ externalSteamRootURL: URL, in bottle: Bottle) throws {
+        let fm = FileManager.default
+        let resolvedExternal = externalSteamRootURL.standardizedFileURL
+        let externalSteamapps = resolvedExternal.appendingPathComponent("steamapps", isDirectory: true)
+        guard fm.fileExists(atPath: externalSteamapps.path) else {
+            throw SteamIntegrationError.invalidSteamLibrary(resolvedExternal)
+        }
+
+        let bottleSteamapps = bottle.defaultSteamDirectoryURL.appendingPathComponent("steamapps", isDirectory: true)
+        try fm.createDirectory(at: bottleSteamapps, withIntermediateDirectories: true)
+        let libraryVDF = bottleSteamapps.appendingPathComponent("libraryfolders.vdf", isDirectory: false)
+
+        var entries: [(windowsPath: String, label: String)] = []
+        if fm.fileExists(atPath: libraryVDF.path),
+           let content = try? String(contentsOf: libraryVDF, encoding: .utf8),
+           let parsed = try? VDFParser().parse(content) {
+            let container = parsed[caseInsensitive: "libraryfolders"] ?? parsed
+            if let dict = container.dictionaryValue {
+                for key in dict.keys.sorted(by: { (Int($0) ?? Int.max) < (Int($1) ?? Int.max) }) {
+                    guard Int(key) != nil, let node = dict[key] else { continue }
+                    if let path = node.stringValue {
+                        entries.append((path, ""))
+                    } else if let path = node[caseInsensitive: "path"]?.stringValue {
+                        let label = node[caseInsensitive: "label"]?.stringValue ?? ""
+                        entries.append((path, label))
+                    }
+                }
+            }
+        }
+
+        if entries.isEmpty {
+            entries.append(("C:\\\\Program Files (x86)\\\\Steam", ""))
+        }
+
+        let alreadyMapped = entries.contains {
+            SteamLibraryScanner.mapWindowsPath($0.windowsPath, inBottle: bottle.path).standardizedFileURL == resolvedExternal
+        }
+        if !alreadyMapped {
+            let escapedMacPath = resolvedExternal.path.replacingOccurrences(of: "/", with: "\\\\")
+            entries.append(("Z:\(escapedMacPath)", "Licour Linked"))
+        }
+
+        var lines: [String] = ["\"libraryfolders\"", "{"]
+        for (idx, item) in entries.enumerated() {
+            let escapedWinPath = item.windowsPath.contains("\\\\")
+                ? item.windowsPath
+                : item.windowsPath.replacingOccurrences(of: "\\", with: "\\\\")
+            lines.append("\t\"\(idx)\"")
+            lines.append("\t{")
+            lines.append("\t\t\"path\"\t\t\"\(escapedWinPath)\"")
+            lines.append("\t\t\"label\"\t\t\"\(item.label)\"")
+            lines.append("\t}")
+        }
+        lines.append("}")
+        let output = lines.joined(separator: "\n") + "\n"
+        try output.write(to: libraryVDF, atomically: true, encoding: .utf8)
+    }
+}

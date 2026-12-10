@@ -1,0 +1,341 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		100000000000000000000001 /* LicourApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000001 /* LicourApp.swift */; };
+		100000000000000000000002 /* LicourAppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000002 /* LicourAppState.swift */; };
+		100000000000000000000010 /* LicourLogoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000012 /* LicourLogoView.swift */; };
+		100000000000000000000003 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000003 /* LibraryView.swift */; };
+		100000000000000000000004 /* BottlesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000004 /* BottlesView.swift */; };
+		100000000000000000000005 /* EnginesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000005 /* EnginesView.swift */; };
+		100000000000000000000006 /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000006 /* DiagnosticsView.swift */; };
+		100000000000000000000007 /* LicourCore in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000001 /* LicourCore */; };
+		100000000000000000000008 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000010 /* Assets.xcassets */; };
+		100000000000000000000009 /* Recipes in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000011 /* Recipes */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		200000000000000000000001 /* LicourApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LicourApp.swift; sourceTree = "<group>"; };
+		200000000000000000000002 /* LicourAppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LicourAppState.swift; sourceTree = "<group>"; };
+		200000000000000000000003 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+		200000000000000000000004 /* BottlesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BottlesView.swift; sourceTree = "<group>"; };
+		200000000000000000000005 /* EnginesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnginesView.swift; sourceTree = "<group>"; };
+		200000000000000000000006 /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsView.swift; sourceTree = "<group>"; };
+		200000000000000000000007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000000000000000000008 /* Licour.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Licour.entitlements; sourceTree = "<group>"; };
+		200000000000000000000009 /* Licour.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Licour.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000010 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		200000000000000000000011 /* Recipes */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Recipes; path = ../Recipes; sourceTree = "<group>"; };
+		200000000000000000000012 /* LicourLogoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LicourLogoView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		300000000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000007 /* LicourCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		400000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				400000000000000000000002 /* App */,
+				400000000000000000000003 /* Features */,
+				400000000000000000000008 /* Resources */,
+				400000000000000000000009 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		400000000000000000000002 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000001 /* LicourApp.swift */,
+				200000000000000000000002 /* LicourAppState.swift */,
+				200000000000000000000012 /* LicourLogoView.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		400000000000000000000003 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				400000000000000000000004 /* Library */,
+				400000000000000000000005 /* Bottles */,
+				400000000000000000000006 /* Engines */,
+				400000000000000000000007 /* Diagnostics */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		400000000000000000000004 /* Library */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000003 /* LibraryView.swift */,
+			);
+			path = Library;
+			sourceTree = "<group>";
+		};
+		400000000000000000000005 /* Bottles */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000004 /* BottlesView.swift */,
+			);
+			path = Bottles;
+			sourceTree = "<group>";
+		};
+		400000000000000000000006 /* Engines */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000005 /* EnginesView.swift */,
+			);
+			path = Engines;
+			sourceTree = "<group>";
+		};
+		400000000000000000000007 /* Diagnostics */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000006 /* DiagnosticsView.swift */,
+			);
+			path = Diagnostics;
+			sourceTree = "<group>";
+		};
+		400000000000000000000008 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000010 /* Assets.xcassets */,
+				200000000000000000000007 /* Info.plist */,
+				200000000000000000000008 /* Licour.entitlements */,
+				200000000000000000000011 /* Recipes */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		400000000000000000000009 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000009 /* Licour.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		500000000000000000000001 /* Licour */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 600000000000000000000002 /* Build configuration list for PBXNativeTarget "Licour" */;
+			buildPhases = (
+				500000000000000000000002 /* Sources */,
+				300000000000000000000001 /* Frameworks */,
+				500000000000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Licour;
+			packageProductDependencies = (
+				700000000000000000000001 /* LicourCore */,
+			);
+			productName = Licour;
+			productReference = 200000000000000000000009 /* Licour.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		500000000000000000000000 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 600000000000000000000001 /* Build configuration list for PBXProject "Licour" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 400000000000000000000001;
+			packageReferences = (
+				700000000000000000000002 /* XCLocalSwiftPackageReference "../Packages/LicourCore" */,
+			);
+			productRefGroup = 400000000000000000000009 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				500000000000000000000001 /* Licour */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		500000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000008 /* Assets.xcassets in Resources */,
+				100000000000000000000009 /* Recipes in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		500000000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000001 /* LicourApp.swift in Sources */,
+				100000000000000000000002 /* LicourAppState.swift in Sources */,
+				100000000000000000000010 /* LicourLogoView.swift in Sources */,
+				100000000000000000000003 /* LibraryView.swift in Sources */,
+				100000000000000000000004 /* BottlesView.swift in Sources */,
+				100000000000000000000005 /* EnginesView.swift in Sources */,
+				100000000000000000000006 /* DiagnosticsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		600000000000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		600000000000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		600000000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Resources/Licour.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.licour.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		600000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Resources/Licour.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.licour.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		600000000000000000000001 /* Build configuration list for PBXProject "Licour" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				600000000000000000000010 /* Debug */,
+				600000000000000000000011 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		600000000000000000000002 /* Build configuration list for PBXNativeTarget "Licour" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				600000000000000000000012 /* Debug */,
+				600000000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		700000000000000000000002 /* XCLocalSwiftPackageReference "../Packages/LicourCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../Packages/LicourCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		700000000000000000000001 /* LicourCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 700000000000000000000002 /* XCLocalSwiftPackageReference "../Packages/LicourCore" */;
+			productName = LicourCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 500000000000000000000000 /* Project object */;
+}
