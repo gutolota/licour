@@ -52,7 +52,7 @@ Licour no distribuye binarios de terceros. Los motores y las capas se descargan 
 - **Capas gráficas.** Instala DXMT en cualquier motor, usa DXVK o importa un D3DMetal local, a elegir por motor.
 - **Recetas declarativas, en dos niveles:**
   1. Las **recetas de bottle** (`Recipes/bottles/`) crean un entorno listo para usar. Por ejemplo, `steam.json` instala Steam con MSync, DXMT y ajustes de estabilidad para CEF.
-  2. Las **recetas de juego** (`Recipes/games/<appid>-*.json`) se aplican automáticamente al detectar un juego de Steam mediante `libraryfolders.vdf` y `appmanifest_*.acf`. Por ejemplo, `3241660-repo.json` configura R.E.P.O. con el Steam Overlay aislado.
+  2. Las **recetas de juego** (`Recipes/games/<appid>-*.json`) se aplican automáticamente al detectar un juego de Steam mediante `libraryfolders.vdf` y `appmanifest_*.acf`. Por ejemplo, `3241660-repo.json` configura R.E.P.O. (Steam Overlay activo; Licour ejecuta `steamwebhelper.exe` con `--in-process-gpu` para que el overlay se dibuje).
 - **Integración con Steam.**
   - Instalación de Steam con un clic.
   - Detección de los juegos instalados a partir de los archivos de la biblioteca de Steam.

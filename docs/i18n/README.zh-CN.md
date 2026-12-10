@@ -52,7 +52,7 @@ Licour 不附带任何第三方二进制文件。引擎和图形层从各自的�
 - **图形层**：可为任意引擎安装 DXMT、使用 DXVK，或导入本机的 D3DMetal，按引擎分别设置。
 - **声明式配方，分两级**：
   1. **Bottle 配方**（`Recipes/bottles/`）用于创建开箱即用的环境。例如 `steam.json` 会安装 Steam，并预先配置好 MSync、DXMT 和 CEF 稳定性设置。
-  2. **游戏配方**（`Recipes/games/<appid>-*.json`）在通过 `libraryfolders.vdf` 和 `appmanifest_*.acf` 检测到 Steam 游戏时自动生效。例如 `3241660-repo.json` 为 R.E.P.O. 隔离了 Steam Overlay。
+  2. **游戏配方**（`Recipes/games/<appid>-*.json`）在通过 `libraryfolders.vdf` 和 `appmanifest_*.acf` 检测到 Steam 游戏时自动生效。例如 `3241660-repo.json` 配置 R.E.P.O.（启用 Steam Overlay；Licour 以 `--in-process-gpu` 运行 `steamwebhelper.exe`，使 overlay 正常渲染）。
 - **Steam 集成**：
   - 一键安装 Steam。
   - 读取 Steam 游戏库文件，自动扫描已安装的游戏。

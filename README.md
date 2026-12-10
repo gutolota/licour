@@ -60,7 +60,7 @@ Licour does not ship any third-party binaries. Engines and layers are downloaded
 - **Graphics layers.** Install DXMT into any engine, use DXVK, or import a local D3DMetal per engine.
 - **Declarative recipes, in two levels:**
   1. **Bottle recipes** (`Recipes/bottles/`) create a ready-to-use environment. For example, `steam.json` installs Steam with MSync, DXMT and CEF stability tweaks.
-  2. **Game recipes** (`Recipes/games/<appid>-*.json`) are applied automatically when a Steam game is detected through `libraryfolders.vdf` and `appmanifest_*.acf`. For example, `3241660-repo.json` configures R.E.P.O. with the Steam Overlay isolated.
+  2. **Game recipes** (`Recipes/games/<appid>-*.json`) are applied automatically when a Steam game is detected through `libraryfolders.vdf` and `appmanifest_*.acf`. For example, `3241660-repo.json` configures R.E.P.O. (Steam Overlay enabled; Licour runs `steamwebhelper.exe` with `--in-process-gpu` so the overlay renders).
 - **Steam integration.**
   - One-click Steam installation.
   - Game scanner that reads Steam's library files.
