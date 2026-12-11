@@ -203,11 +203,13 @@ struct LibraryView: View {
 
                             Menu("Options") {
                                 Button("Launch via Steam Client (-applaunch)") {
-                                    Task { await appState.launchInstalledGame(game, mode: .viaSteamClient) }
+                                    appState.launchInstalledGame(game, mode: .viaSteamClient)
                                 }
+                                .disabled(appState.gameLaunchGate.contains(game.bottleID))
                                 Button("Run .exe Directly (Steam Already Open)") {
-                                    Task { await appState.launchInstalledGame(game, mode: .directExecutablePreferred) }
+                                    appState.launchInstalledGame(game, mode: .directExecutablePreferred)
                                 }
+                                .disabled(appState.gameLaunchGate.contains(game.bottleID))
                                 Divider()
                                 Button("Show Game Folder in Finder") {
                                     appState.revealInFinder(game.manifest.installDirectoryURL)
@@ -238,8 +240,9 @@ struct LibraryView: View {
                             .fixedSize()
 
                             Button("Play") {
-                                Task { await appState.launchInstalledGame(game) }
+                                appState.launchInstalledGame(game)
                             }
+                            .disabled(appState.gameLaunchGate.contains(game.bottleID))
                             .buttonStyle(.borderedProminent)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

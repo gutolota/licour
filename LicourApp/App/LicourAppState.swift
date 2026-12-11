@@ -51,6 +51,7 @@ public final class LicourAppState {
     public var recipesDirectoryPath: String?
 
     // Library state
+    let gameLaunchGate = BottleLaunchGate()
     public var librarySearchQuery: String = ""
     public var manualSteamURLText: String = ""
     public var isProvisioningSteam: Bool = false
@@ -349,7 +350,12 @@ public final class LicourAppState {
         }
     }
 
-    public func launchInstalledGame(_ game: InstalledGame, mode: GameLaunchMode = .smartSteamFirst) async {
+    @discardableResult
+    public func launchInstalledGame(_ game: InstalledGame, mode: GameLaunchMode = .smartSteamFirst) -> Task<Void, Never>? {
+        gameLaunchGate.start(game.bottleID) { await self.performGameLaunch(game, mode: mode) }
+    }
+
+    private func performGameLaunch(_ game: InstalledGame, mode: GameLaunchMode) async {
         do {
             let hasLogin = bottleStatuses
                 .first(where: { $0.bottle.id == game.bottleID })
@@ -412,7 +418,7 @@ public final class LicourAppState {
                         return
                     }
                     selectedSection = .library
-                    await launchInstalledGame(game)
+                    await launchInstalledGame(game)?.value
                 } catch {
                     lastError = error.localizedDescription.forDisplay
                 }

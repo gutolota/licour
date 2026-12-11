@@ -130,7 +130,7 @@ struct LicourApp: App {
                     appDelegate.didHandleStartupLaunch = true
                     await appState.refreshRuntimeState()
                     if let matched = appState.installedGames.first(where: { $0.manifest.appID == targetAppID }) {
-                        await appState.launchInstalledGame(matched)
+                        await appState.launchInstalledGame(matched)?.value
                     } else {
                         appState.lastError = String(localized: "Game with AppID \(targetAppID) not found for automatic launch.")
                     }
