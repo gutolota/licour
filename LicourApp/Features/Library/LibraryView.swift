@@ -26,6 +26,7 @@ struct LibraryView: View {
         .toolbar {
             ToolbarItemGroup {
                 Menu("Install Steam", systemImage: "plus.circle") {
+                    Text(steamBackendExplanation)
                     Button("Standard Install (One Click)") {
                         Task { await appState.installSteamOneClick() }
                     }
@@ -95,6 +96,12 @@ struct LibraryView: View {
         }
     }
 
+    private var steamBackendExplanation: String {
+        appState.d3dmetalPath != nil
+            ? String(localized: "New Steam bottles use D3DMetal because a complete local layer is imported.")
+            : String(localized: "New Steam bottles use DXMT because no complete D3DMetal layer is imported. To use D3DMetal, import it in Engines first.")
+    }
+
     @ViewBuilder
     private var steamSection: some View {
         let steamBottles = appState.bottleStatuses
@@ -147,7 +154,7 @@ struct LibraryView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(appState.installedGames.isEmpty ? String(localized: "No Steam games detected yet") : String(localized: "No games match your search"))
                                 .font(.headline)
-                            Text("Set up a ready-to-use Steam bottle with WineCX + DXMT + MSync in one click (in the default folder or on an external SSD).")
+                            Text(steamBackendExplanation)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

@@ -59,7 +59,7 @@ Licour does not ship any third-party binaries. Engines and layers are downloaded
   - Detect engines already installed by CrossOver or Sikarugir wrappers.
 - **Graphics layers.** Install DXMT into any engine, use DXVK, or import a local D3DMetal per engine.
 - **Declarative recipes, in two levels:**
-  1. **Bottle recipes** (`Recipes/bottles/`) create a ready-to-use environment. For example, `steam.json` installs Steam with MSync, DXMT and CEF stability tweaks.
+  1. **Bottle recipes** (`Recipes/bottles/`) create a ready-to-use environment. For example, `steam.json` installs Steam with MSync and CEF stability tweaks.
   2. **Game recipes** (`Recipes/games/<appid>-*.json`) are applied automatically when a Steam game is detected through `libraryfolders.vdf` and `appmanifest_*.acf`. For example, `3241660-repo.json` configures R.E.P.O. (Steam Overlay enabled; Licour runs `steamwebhelper.exe` with `--in-process-gpu` so the overlay renders).
 - **Steam integration.**
   - One-click Steam installation.
@@ -131,6 +131,10 @@ licour engine install-dxmt ~/Downloads/dxmt-v0.81.tar.gz --engine <engine-id>
 ```
 
 ### 4. Install Steam and play
+
+On a clean machine, one-click Steam setup uses **DXMT**. Licour does not download D3DMetal. To prefer it, open **Engines → Import D3DMetal / GPTK…** before creating the bottle and select your local wrapper or renderer folder. The import must include the framework binary and both Windows and Unix DXGI and D3D12 modules; the framework alone is not enough.
+
+Setup checks the installed files again when creating each Steam bottle. A complete import selects **D3DMetal**; a missing or incomplete layer selects **DXMT**. This does not change existing bottles or per-game overrides such as R.E.P.O.’s DXMT recipe.
 
 ```bash
 licour steam install --engine <engine-id> --path Recipes   # creates the "Steam" bottle

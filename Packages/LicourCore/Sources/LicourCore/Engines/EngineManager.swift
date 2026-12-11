@@ -380,8 +380,7 @@ public actor EngineManager {
     /// Returns the locally imported D3DMetal layer directory if present.
     public func installedD3DMetalURL() -> URL? {
         let dir = paths.layersDirectory.appendingPathComponent("d3dmetal", isDirectory: true)
-        let framework = dir.appendingPathComponent("D3DMetal.framework", isDirectory: true)
-        return FileManager.default.fileExists(atPath: framework.path) ? dir : nil
+        return Self.hasD3DMetalPayload(at: dir) ? dir : nil
     }
 
     // MARK: - Download & Checksum

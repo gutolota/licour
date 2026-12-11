@@ -26,7 +26,7 @@ public struct BottleRecipe: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let name: String
     public let windowsVersion: WindowsVersion
-    public let graphicsBackend: GraphicsBackend
+    public var graphicsBackend: GraphicsBackend
     public let syncMode: SyncMode
     public let installer: BottleInstallerSpec?
     public let steamOptions: SteamBottleOptions?

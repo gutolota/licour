@@ -80,6 +80,41 @@ struct SteamIntegrationTests {
         )
     }
 
+    @Test func newSteamBottleSelectsBackendFromCurrentImportedPayload() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let paths = LicourPaths(baseDirectory: root.appendingPathComponent("Licour"))
+        let engines = EngineManager(paths: paths)
+        let engine = try await makeFakeWineEngine(in: root, engineManager: engines)
+        let recipes = RecipeStore(recipesDirectory: try repoRecipesDirectory())
+        let steam = try #require(try recipes.bottleRecipe(id: "steam"))
+        let installer = root.appendingPathComponent("SteamSetup.exe")
+        try Data("MZ".utf8).write(to: installer)
+        let provisioner = RecipeEngine(paths: paths)
+        func provision(_ name: String) async throws -> Bottle {
+            try await provisioner.provisionBottle(from: steam, bottleName: name, engine: engine,
+                                                  localInstallerURL: installer, useRosetta: false)
+        }
+        let clean = try await provision("Clean")
+        #expect(clean.configuration.graphicsBackend == .dxmt)
+        let metadata = clean.path.appendingPathComponent(BottleManager.metadataFilename)
+        let original = try Data(contentsOf: metadata)
+        let source = root.appendingPathComponent("Renderer")
+        let unixModule = "wine/x86_64-unix/d3d12.so"
+        for file in ["D3DMetal.framework/D3DMetal", "wine/x86_64-windows/dxgi.dll",
+                     "wine/x86_64-windows/d3d12.dll", "wine/x86_64-unix/dxgi.so", unixModule] {
+            let url = source.appendingPathComponent(file)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([1]).write(to: url)
+        }
+        let layer = try await engines.importD3DMetal(from: source)
+        #expect(try await provision("Imported").configuration.graphicsBackend == .d3dmetal)
+        try fm.removeItem(at: layer.appendingPathComponent(unixModule))
+        #expect(try await provision("Incomplete").configuration.graphicsBackend == .dxmt)
+        #expect(try Data(contentsOf: metadata) == original)
+    }
+
     @Test
     func provisionsSteamBottleOneClickScansRepoLaunchesAndDispatchesURL() async throws {
         let fm = FileManager.default
@@ -155,6 +190,7 @@ struct SteamIntegrationTests {
         let repoGame = try #require(games.first)
         #expect(repoGame.manifest.appID == 3241660)
         #expect(repoGame.appliedRecipe?.id == "steam-3241660-repo")
+        #expect(repoGame.appliedRecipe?.graphicsBackend == .dxmt)
         #expect(!repoGame.isSteamOverlayDisabled)
 
         // Resolve shortcut requests from persisted bottles, independent of a populated UI library.

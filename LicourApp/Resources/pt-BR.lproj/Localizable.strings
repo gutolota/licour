@@ -112,7 +112,8 @@
 "Installed Games (%lld)" = "Jogos Instalados (%lld)";
 "No Steam games detected yet" = "Nenhum jogo Steam detectado ainda";
 "No games match your search" = "Nenhum jogo corresponde à busca";
-"Set up a ready-to-use Steam bottle with WineCX + DXMT + MSync in one click (in the default folder or on an external SSD)." = "Provisione uma bottle Steam pronta com WineCX + DXMT + MSync em 1 clique (na pasta padrão ou em um SSD externo).";
+"New Steam bottles use D3DMetal because a complete local layer is imported." = "Novas bottles Steam usam D3DMetal porque uma camada local completa foi importada.";
+"New Steam bottles use DXMT because no complete D3DMetal layer is imported. To use D3DMetal, import it in Engines first." = "Novas bottles Steam usam DXMT porque nenhuma camada D3DMetal completa foi importada. Para usar D3DMetal, importe-a primeiro em Engines.";
 "Choose SSD…" = "Escolher SSD...";
 "Install Steam (One Click)" = "Instalar Steam (1 clique)";
 "Overlay Isolated" = "Overlay Isolado";

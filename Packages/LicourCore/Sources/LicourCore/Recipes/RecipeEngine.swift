@@ -88,6 +88,11 @@ public actor RecipeEngine {
         useRosetta: Bool = true,
         onStep: (@Sendable (ProvisioningStep) -> Void)? = nil
     ) async throws -> Bottle {
+        var recipe = recipe
+        if recipe.id == "steam" {
+            let layer = await EngineManager(paths: paths).installedD3DMetalURL()
+            recipe.graphicsBackend = layer == nil ? .dxmt : .d3dmetal
+        }
         onStep?(.creatingBottle)
         let bottle = try await bottleManager.createBottle(
             name: bottleName ?? recipe.name,
