@@ -385,17 +385,7 @@ public actor SteamIntegrationService {
         guard recipe?.graphicsBackend == .d3dmetal else { return layer }
 
         // Reject known-incomplete imports. File presence does not prove module loading or engine compatibility.
-        func hasPayload(_ url: URL) -> Bool {
-            let values = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            return values?.isRegularFile == true && (values?.fileSize ?? 0) > 0
-                && FileManager.default.isReadableFile(atPath: url.path)
-        }
-        let modules = ["x86_64-windows/dxgi.dll", "x86_64-windows/d3d12.dll",
-                       "x86_64-unix/dxgi.so", "x86_64-unix/d3d12.so"]
-        guard let layer, hasPayload(layer.appendingPathComponent("D3DMetal.framework/D3DMetal")),
-              [layer.appendingPathComponent("wine"), layer].contains(where: { root in
-                  modules.allSatisfy { hasPayload(root.appendingPathComponent($0)) }
-              }) else {
+        guard let layer, EngineManager.hasD3DMetalPayload(at: layer) else {
             throw SteamIntegrationError.incompleteD3DMetalLayer
         }
         return layer

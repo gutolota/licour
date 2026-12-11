@@ -11,6 +11,33 @@ struct EngineManagerTests {
     }
 
     @Test
+    func importsSplitRendererAndPreservesLayerOnInvalidReplacement() async throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: temp) }
+        let renderer = temp.appendingPathComponent("Steam.app/Contents/SharedSupport/renderer/d3dmetal")
+        let modules = ["wine/x86_64-unix/dxgi.so", "wine/x86_64-unix/d3d12.so",
+                       "wine/x86_64-windows/dxgi.dll", "wine/x86_64-windows/d3d12.dll"]
+        for path in modules + ["external/D3DMetal.framework/D3DMetal", "external/libd3dshared.dylib"] {
+            let file = renderer.appendingPathComponent(path)
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(path.utf8).write(to: file)
+        }
+        // Sikarugir Unix modules point back into external/, not to a flat sibling.
+        let unixModule = renderer.appendingPathComponent(modules[1])
+        try fm.removeItem(at: unixModule)
+        try fm.createSymbolicLink(atPath: unixModule.path, withDestinationPath: "../../external/libd3dshared.dylib")
+        let manager = EngineManager(paths: LicourPaths(baseDirectory: temp.appendingPathComponent("data")))
+        let layer = try await manager.importD3DMetal(from: temp.appendingPathComponent("Steam.app"))
+        for path in modules {
+            #expect(try Data(contentsOf: layer.appendingPathComponent(path)) == Data((path == modules[1] ? "external/libd3dshared.dylib" : path).utf8))
+        }
+        try Data().write(to: renderer.appendingPathComponent(modules[0]))
+        await #expect(throws: (any Error).self) { try await manager.importD3DMetal(from: renderer) }
+        #expect(try Data(contentsOf: layer.appendingPathComponent(modules[0])) == Data(modules[0].utf8))
+    }
+
+    @Test
     func loadsRealEnginesCatalog() throws {
         let recipesDir = try repoRecipesDirectory()
         let catalog = try EngineCatalogStore(recipesDirectory: recipesDir).loadCatalog()
@@ -98,6 +125,12 @@ struct EngineManagerTests {
         try Data("binary".utf8).write(to: frameworkDir.appendingPathComponent("D3DMetal"))
         try Data("shared".utf8).write(to: gptkSrc.appendingPathComponent("libd3dshared.dylib"))
 
+        for path in ["wine/x86_64-windows/dxgi.dll", "wine/x86_64-windows/d3d12.dll",
+                     "wine/x86_64-unix/dxgi.so", "wine/x86_64-unix/d3d12.so"] {
+            let file = gptkSrc.appendingPathComponent(path)
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(path.utf8).write(to: file)
+        }
         let d3dmetalDest = try await reloadedManager.importD3DMetal(from: tempRoot.appendingPathComponent("GPTK"))
         #expect(fm.fileExists(atPath: d3dmetalDest.appendingPathComponent("D3DMetal.framework").path))
         #expect(fm.fileExists(atPath: d3dmetalDest.appendingPathComponent("libd3dshared.dylib").path))

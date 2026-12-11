@@ -10,6 +10,7 @@ public enum EngineManagerError: Error, LocalizedError, Sendable {
     case engineNotFound(String)
     case invalidDXMTStructure(URL)
     case d3dmetalFrameworkNotFound(URL)
+    case incompleteD3DMetal(URL)
     case checksumMismatch(expected: String, actual: String)
     case downloadFailed(statusCode: Int, url: URL)
     case invalidCatalogCategory(expected: EngineCatalogCategory, actual: EngineCatalogCategory)
@@ -28,6 +29,8 @@ public enum EngineManagerError: Error, LocalizedError, Sendable {
             return "Engine '\(id)' not found in the Licour index."
         case .invalidDXMTStructure(let url):
             return "Invalid DXMT layout at \(url.path): expected 'x86_64-windows' directory."
+        case .incompleteD3DMetal(let url):
+            return "Incomplete D3DMetal layer at \(url.path): expected framework binary and Windows/Unix DXGI and D3D12 modules."
         case .d3dmetalFrameworkNotFound(let url):
             return "D3DMetal.framework not found inside \(url.path)."
         case .checksumMismatch(let expected, let actual):
@@ -316,40 +319,62 @@ public actor EngineManager {
             throw EngineManagerError.sourceNotFound(sourceURL)
         }
 
+        let wrapperFramework = sourceURL.appendingPathComponent("Contents/SharedSupport/renderer/d3dmetal/external/D3DMetal.framework")
         let frameworkSrc: URL
         if sourceURL.lastPathComponent == "D3DMetal.framework" {
             frameworkSrc = sourceURL
+        } else if fm.fileExists(atPath: wrapperFramework.path) {
+            frameworkSrc = wrapperFramework
         } else if let found = findDirectory(named: "D3DMetal.framework", inside: sourceURL, maxDepth: 5) {
             frameworkSrc = found
         } else {
             throw EngineManagerError.d3dmetalFrameworkNotFound(sourceURL)
         }
 
-        let d3dmetalDest = paths.layersDirectory.appendingPathComponent("d3dmetal", isDirectory: true)
-        if fm.fileExists(atPath: d3dmetalDest.path) {
-            try fm.removeItem(at: d3dmetalDest)
+        let external = frameworkSrc.deletingLastPathComponent()
+        let renderer = external.lastPathComponent == "external" ? external.deletingLastPathComponent() : external
+        let stage = paths.layersDirectory.appendingPathComponent(".d3dmetal-" + UUID().uuidString)
+        try fm.createDirectory(at: stage, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: stage) }
+        if external.lastPathComponent == "external" {
+            // Preserve relative Wine module symlinks into external/, while exposing
+            // the canonical framework path used by Licour's runtime checks.
+            try fm.copyItem(at: external, to: stage.appendingPathComponent("external"))
+            try fm.createSymbolicLink(atPath: stage.appendingPathComponent("D3DMetal.framework").path,
+                                      withDestinationPath: "external/D3DMetal.framework")
+        } else {
+            try fm.copyItem(at: frameworkSrc, to: stage.appendingPathComponent("D3DMetal.framework"))
         }
-        try fm.createDirectory(at: d3dmetalDest, withIntermediateDirectories: true)
-
-        let frameworkDest = d3dmetalDest.appendingPathComponent("D3DMetal.framework", isDirectory: true)
-        try fm.copyItem(at: frameworkSrc, to: frameworkDest)
-
-        // Copy companion libs (e.g., libd3dshared.dylib, external/, wine/) if located alongside D3DMetal.framework
-        let parentDir = frameworkSrc.deletingLastPathComponent()
-        if let siblings = try? fm.contentsOfDirectory(at: parentDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
-            for sibling in siblings where sibling.lastPathComponent != "D3DMetal.framework" {
-                let name = sibling.lastPathComponent
-                if name.contains("d3d") || name == "external" || name == "wine" {
-                    let target = d3dmetalDest.appendingPathComponent(name)
-                    if !fm.fileExists(atPath: target.path) {
-                        try? fm.copyItem(at: sibling, to: target)
-                    }
-                }
+        for (parent, name) in [(renderer, "libd3dshared.dylib"), (renderer, "wine"),
+                               (renderer, "x86_64-unix"), (renderer, "x86_64-windows")] {
+            let item = parent.appendingPathComponent(name)
+            if fm.fileExists(atPath: item.path) {
+                try fm.copyItem(at: item, to: stage.appendingPathComponent(name))
             }
         }
-
-        stripQuarantine(at: d3dmetalDest)
+        guard Self.hasD3DMetalPayload(at: stage) else { throw EngineManagerError.incompleteD3DMetal(sourceURL) }
+        stripQuarantine(at: stage)
+        let d3dmetalDest = paths.layersDirectory.appendingPathComponent("d3dmetal", isDirectory: true)
+        if fm.fileExists(atPath: d3dmetalDest.path) {
+            _ = try fm.replaceItemAt(d3dmetalDest, withItemAt: stage)
+        } else {
+            try fm.moveItem(at: stage, to: d3dmetalDest)
+        }
         return d3dmetalDest
+    }
+
+    nonisolated static func hasD3DMetalPayload(at layer: URL) -> Bool {
+        func hasPayload(_ url: URL) -> Bool {
+            let values = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            return values?.isRegularFile == true && (values?.fileSize ?? 0) > 0
+                && FileManager.default.isReadableFile(atPath: url.path)
+        }
+        let modules = ["x86_64-windows/dxgi.dll", "x86_64-windows/d3d12.dll",
+                       "x86_64-unix/dxgi.so", "x86_64-unix/d3d12.so"]
+        return hasPayload(layer.appendingPathComponent("D3DMetal.framework/D3DMetal")) &&
+            [layer.appendingPathComponent("wine"), layer].contains { root in
+                modules.allSatisfy { hasPayload(root.appendingPathComponent($0)) }
+            }
     }
 
     /// Returns the locally imported D3DMetal layer directory if present.
