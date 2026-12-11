@@ -415,6 +415,36 @@ public actor EngineManager {
         return try importD3DMetal(from: stage.appendingPathComponent(source.archivePath, isDirectory: true))
     }
 
+    /// Copies the runtime parts of local Sikarugir Templates (Frameworks and bundled DXMT) into
+    /// Licour, so Sikarugir engines no longer need the Sikarugir app. Existing copies are kept.
+    /// Returns the Template names copied by this call.
+    @discardableResult
+    public func importSikarugirRuntime(from sourceRoot: URL = LicourPaths.sikarugirTemplateSourceDirectory) throws -> [String] {
+        let fm = FileManager.default
+        let templates = ((try? fm.contentsOfDirectory(at: sourceRoot, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [])
+            .filter { $0.pathExtension == "app" }
+        var imported: [String] = []
+        for template in templates {
+            let dest = paths.sikarugirRuntimeDirectory.appendingPathComponent(template.lastPathComponent, isDirectory: true)
+            guard !fm.fileExists(atPath: dest.path) else { continue }
+            let stage = paths.sikarugirRuntimeDirectory.appendingPathComponent(".import-" + UUID().uuidString, isDirectory: true)
+            defer { try? fm.removeItem(at: stage) }
+            var copiedAny = false
+            for part in ["Contents/Frameworks", "Contents/SharedSupport/renderer/dxmt"] {
+                let src = template.appendingPathComponent(part, isDirectory: true)
+                guard fm.fileExists(atPath: src.path) else { continue }
+                let target = stage.appendingPathComponent(part, isDirectory: true)
+                try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.copyItem(at: src, to: target)  // APFS clone: no extra disk space
+                copiedAny = true
+            }
+            guard copiedAny else { continue }
+            try fm.moveItem(at: stage, to: dest)
+            imported.append(template.lastPathComponent)
+        }
+        return imported
+    }
+
     /// Returns the locally imported D3DMetal layer directory if present.
     public func installedD3DMetalURL() -> URL? {
         let dir = paths.layersDirectory.appendingPathComponent("d3dmetal", isDirectory: true)

@@ -88,6 +88,39 @@ struct EngineManagerTests {
     }
 
     @Test
+    func importsSikarugirRuntimeSoEnginesSurviveRemovingSikarugir() async throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent("licour-sik-runtime-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: temp) }
+        let source = temp.appendingPathComponent("Sikarugir/Template")
+        let app = source.appendingPathComponent("Template-1.0.27.app/Contents")
+        for file in ["Frameworks/libgnutls.30.dylib", "SharedSupport/renderer/dxmt/wine/x86_64-windows/d3d11.dll",
+                     "SharedSupport/renderer/dxvk/wine/x86_64-windows/d3d11.dll", "MacOS/Template"] {
+            let url = app.appendingPathComponent(file)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(file.utf8).write(to: url)
+        }
+        let paths = LicourPaths(baseDirectory: temp.appendingPathComponent("data"))
+        let manager = EngineManager(paths: paths)
+
+        #expect(try await manager.importSikarugirRuntime(from: source) == ["Template-1.0.27.app"])
+        #expect(try await manager.importSikarugirRuntime(from: source).isEmpty)
+        try fm.removeItem(at: temp.appendingPathComponent("Sikarugir"))
+
+        let copied = paths.sikarugirRuntimeDirectory.appendingPathComponent("Template-1.0.27.app/Contents")
+        #expect(fm.fileExists(atPath: copied.appendingPathComponent("Frameworks/libgnutls.30.dylib").path))
+        #expect(!fm.fileExists(atPath: copied.appendingPathComponent("SharedSupport/renderer/dxvk").path))
+        #expect(!fm.fileExists(atPath: copied.appendingPathComponent("MacOS").path))
+        #expect(paths.sikarugirTemplateApps(extraRoots: []).map(\.lastPathComponent) == ["Template-1.0.27.app"])
+
+        let engine = InstalledEngine(id: "sik", name: "Sik", version: "11", kind: .wineCX, source: .localImport,
+                                     rootURL: temp, wineBinaryURL: temp.appendingPathComponent("bin/wine"))
+        let supervisor = WineProcessSupervisor(paths: paths)
+        #expect(supervisor.resolveDXMTDirectory(for: engine, isSikarugirEngine: true)?.standardizedFileURL.path
+            == copied.appendingPathComponent("SharedSupport/renderer/dxmt/wine").standardizedFileURL.path)
+    }
+
+    @Test
     func pinnedSikarugirSourceMatchesReleasedTemplate() {
         let source = D3DMetalDownloadSource.sikarugirTemplate
         #expect(source.url.host == "github.com")

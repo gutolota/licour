@@ -197,6 +197,8 @@ public final class LicourAppState {
     }
 
     public func refreshRuntimeState() async {
+        // Keep Sikarugir engines working even if the Sikarugir app is removed later.
+        _ = try? await engineManager.importSikarugirRuntime()
         do {
             installedEngines = try await engineManager.listEngines()
             detectedEngines = await engineManager.detectLocalEngines()

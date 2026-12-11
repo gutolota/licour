@@ -106,17 +106,10 @@ public actor WineProcessSupervisor {
         }
 
         // Sikarugir Template Frameworks (provides libgnutls.30.dylib / libfreetype / SDL2 for WS12WineCX tarballs)
-        let sikarugirTemplateDir = URL(fileURLWithPath: "\(NSHomeDirectory())/Library/Application Support/Sikarugir/Template", isDirectory: true)
-        if let templates = try? fm.contentsOfDirectory(
-            at: sikarugirTemplateDir,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) {
-            for template in templates where template.pathExtension == "app" {
-                let fwDir = template.appendingPathComponent("Contents/Frameworks", isDirectory: true)
-                if fm.fileExists(atPath: fwDir.path), !fallbackLibs.contains(fwDir.path) {
-                    fallbackLibs.append(fwDir.path)
-                }
+        for template in paths.sikarugirTemplateApps() {
+            let fwDir = template.appendingPathComponent("Contents/Frameworks", isDirectory: true)
+            if fm.fileExists(atPath: fwDir.path), !fallbackLibs.contains(fwDir.path) {
+                fallbackLibs.append(fwDir.path)
             }
         }
 
@@ -173,11 +166,7 @@ public actor WineProcessSupervisor {
             fm.fileExists(atPath: url.appendingPathComponent("x86_64-windows/d3d11.dll").path)
         }
         if isSikarugirEngine {
-            let templateRoot = URL(fileURLWithPath: "\(NSHomeDirectory())/Library/Application Support/Sikarugir/Template", isDirectory: true)
-            let templates = ((try? fm.contentsOfDirectory(at: templateRoot, includingPropertiesForKeys: nil)) ?? [])
-                .filter { $0.pathExtension == "app" }
-                .sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: .numeric) == .orderedDescending }
-            for template in templates {
+            for template in paths.sikarugirTemplateApps() {
                 let candidate = template.appendingPathComponent("Contents/SharedSupport/renderer/dxmt/wine", isDirectory: true)
                 if valid(candidate) { return candidate }
             }

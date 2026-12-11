@@ -28,6 +28,27 @@ public struct LicourPaths: Sendable, Equatable {
         enginesDirectory.appendingPathComponent("Layers", isDirectory: true)
     }
 
+    /// Licour-owned copy of Sikarugir Template runtime files (Frameworks + bundled DXMT),
+    /// so Sikarugir engines keep working after the Sikarugir app is removed.
+    public var sikarugirRuntimeDirectory: URL {
+        layersDirectory.appendingPathComponent("sikarugir-template", isDirectory: true)
+    }
+
+    /// Where the Sikarugir app installs its Templates.
+    public static var sikarugirTemplateSourceDirectory: URL {
+        URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("Library/Application Support/Sikarugir/Template", isDirectory: true)
+    }
+
+    /// Template `.app` bundles, Licour-owned copies first, newest version first within each root.
+    public func sikarugirTemplateApps(extraRoots: [URL] = [LicourPaths.sikarugirTemplateSourceDirectory]) -> [URL] {
+        ([sikarugirRuntimeDirectory] + extraRoots).flatMap { root in
+            ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [])
+                .filter { $0.pathExtension == "app" }
+                .sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: .numeric) == .orderedDescending }
+        }
+    }
+
     public var bottlesDirectory: URL {
         baseDirectory.appendingPathComponent("Bottles", isDirectory: true)
     }
