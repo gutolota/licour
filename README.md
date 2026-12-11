@@ -134,6 +134,8 @@ licour engine install-dxmt ~/Downloads/dxmt-v0.81.tar.gz --engine <engine-id>
 
 One-click Steam setup offers to download Apple's **D3DMetal 4.0b3** for DirectX 12. Licour downloads it from a pinned Sikarugir Template release, checks its SHA-256, and installs only the D3DMetal layer. Apple's license allows non-commercial distribution, and the user accepts it before the download. If the user declines, the download fails, or the layer is missing, Steam uses **DXMT**. You can also download it later in **Engines** or import a local copy with **Import D3DMetal / GPTK…**.
 
+On a fresh Mac, nothing else needs to be installed first: one-click Steam downloads the Wine 11 engine and the Wine runtime libraries plus the matching DXMT build from a pinned Sikarugir Template release (SHA-256 checked) into Licour. The Sikarugir app is never required; if it is present, Licour copies its local runtime instead of downloading.
+
 When a Steam bottle is created with D3DMetal, Licour runs a 1 KB test program that creates a DirectX 12 device in that bottle. The bottle keeps **D3DMetal** only if the test passes; otherwise it switches to **DXMT**. This proves that DirectX 12 starts with this engine on this Mac, not that every game works. Existing bottles and per-game overrides such as R.E.P.O.’s DXMT recipe do not change.
 
 ```bash

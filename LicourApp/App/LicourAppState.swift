@@ -292,9 +292,21 @@ public final class LicourAppState {
             lastError = String(localized: "Recipe 'steam' not found.")
             return
         }
+        if installedEngines.isEmpty, let wine11 = catalogEntries.first(where: { $0.id == "wine-sikarugir-11" }) {
+            // Fresh Mac: fetch the recommended engine and its runtime without asking.
+            await downloadCatalogItem(wine11)
+        }
         guard let engine = installedEngines.first(where: { $0.version.contains("11") }) ?? installedEngines.first else {
-            lastError = String(localized: "Install or import a WineCX engine first in the Engines tab.")
+            lastError = lastError ?? String(localized: "Install or import a WineCX engine first in the Engines tab.")
             selectedSection = .engines
+            return
+        }
+        do {
+            busyMessage = String(localized: "Preparing Wine runtime…")
+            try await engineManager.ensureSikarugirRuntime()
+        } catch {
+            busyMessage = nil
+            lastError = String(localized: "Could not download the Wine runtime libraries. \(error.localizedDescription.forDisplay)")
             return
         }
 

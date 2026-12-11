@@ -381,6 +381,31 @@ public actor EngineManager {
     /// Downloads a pinned D3DMetal archive, verifies its SHA-256, and installs only the D3DMetal layer.
     /// Callers must obtain the user's acceptance of Apple's license before calling this.
     public func installD3DMetal(from source: D3DMetalDownloadSource = .sikarugirTemplate) async throws -> URL {
+        let stage = try await extractFromPinnedArchive(source, members: [source.archivePath])
+        defer { try? FileManager.default.removeItem(at: stage) }
+        return try importD3DMetal(from: stage.appendingPathComponent(source.archivePath, isDirectory: true))
+    }
+
+    /// Makes sure the Wine runtime libraries (Frameworks) and the matching DXMT build that
+    /// Sikarugir engines need are inside Licour. Uses a local Sikarugir Template if present,
+    /// otherwise downloads the pinned Template archive. No Sikarugir app is required.
+    public func ensureSikarugirRuntime(
+        source: D3DMetalDownloadSource = .sikarugirTemplate,
+        localTemplateRoot: URL = LicourPaths.sikarugirTemplateSourceDirectory
+    ) async throws {
+        if !paths.sikarugirTemplateApps(extraRoots: []).isEmpty { return }
+        try importSikarugirRuntime(from: localTemplateRoot)
+        if !paths.sikarugirTemplateApps(extraRoots: []).isEmpty { return }
+        let app = source.templateAppName
+        let stage = try await extractFromPinnedArchive(
+            source, members: ["\(app)/Contents/Frameworks", "\(app)/Contents/SharedSupport/renderer/dxmt"])
+        defer { try? FileManager.default.removeItem(at: stage) }
+        try importSikarugirRuntime(from: stage)
+    }
+
+    /// Downloads (or reuses the cached copy of) a pinned archive, verifies SHA-256, and extracts
+    /// only `members` into a fresh staging directory that the caller must delete.
+    private func extractFromPinnedArchive(_ source: D3DMetalDownloadSource, members: [String]) async throws -> URL {
         let fm = FileManager.default
         try fm.createDirectory(at: paths.cacheDirectory, withIntermediateDirectories: true)
         let archive = paths.cacheDirectory.appendingPathComponent(source.url.lastPathComponent)
@@ -397,22 +422,22 @@ public actor EngineManager {
             try? fm.removeItem(at: archive)
             throw EngineManagerError.checksumMismatch(expected: source.sha256, actual: actual)
         }
-        let stage = paths.cacheDirectory.appendingPathComponent(".d3dmetal-download-" + UUID().uuidString)
+        let stage = paths.cacheDirectory.appendingPathComponent(".template-extract-" + UUID().uuidString)
         try fm.createDirectory(at: stage, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: stage) }
         let tar = Process()
         tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        tar.arguments = ["-xf", archive.path, "-C", stage.path, source.archivePath]
+        tar.arguments = ["-xf", archive.path, "-C", stage.path] + members
         let stderr = Pipe()
         tar.standardOutput = Pipe()
         tar.standardError = stderr
         try tar.run()
         tar.waitUntilExit()
         guard tar.terminationStatus == 0 else {
+            try? fm.removeItem(at: stage)
             let details = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
             throw EngineManagerError.extractionFailed(status: tar.terminationStatus, details: details)
         }
-        return try importD3DMetal(from: stage.appendingPathComponent(source.archivePath, isDirectory: true))
+        return stage
     }
 
     /// Copies the runtime parts of local Sikarugir Templates (Frameworks and bundled DXMT) into
@@ -487,6 +512,10 @@ public actor EngineManager {
         }
         let cachedFile = try await downloadCatalogEntry(entry, catalogStore: catalogStore)
         let resolvedVersion = Self.deriveVersion(entryVersion: entry.version, fileURL: cachedFile)
+        if entry.githubRepo?.hasPrefix("Sikarugir-App/") == true {
+            // Sikarugir engine tarballs need the Template's runtime libraries to start.
+            try await ensureSikarugirRuntime()
+        }
 
         return try importEngine(
             from: cachedFile,

@@ -121,6 +121,44 @@ struct EngineManagerTests {
     }
 
     @Test
+    func ensuresRuntimeFromPinnedArchiveWithoutAnySikarugirInstall() async throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent("licour-runtime-dl-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: temp) }
+        let app = "Template-9.app"
+        for file in ["Frameworks/libgnutls.30.dylib", "SharedSupport/renderer/dxmt/wine/x86_64-windows/d3d11.dll",
+                     "SharedSupport/renderer/d3dmetal/external/libd3dshared.dylib", "MacOS/Template"] {
+            let url = temp.appendingPathComponent("src/\(app)/Contents/\(file)")
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(file.utf8).write(to: url)
+        }
+        let archive = temp.appendingPathComponent("Template.tar.xz")
+        let tar = Process()
+        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        tar.arguments = ["-cJf", archive.path, "-C", temp.appendingPathComponent("src").path, app]
+        try tar.run()
+        tar.waitUntilExit()
+        let paths = LicourPaths(baseDirectory: temp.appendingPathComponent("data"))
+        let manager = EngineManager(paths: paths)
+        let source = D3DMetalDownloadSource(url: archive, sha256: try await manager.computeSHA256Hex(fileURL: archive),
+                                            archivePath: "\(app)/Contents/SharedSupport/renderer/d3dmetal", version: "t",
+                                            licenseURL: URL(string: "https://example.invalid")!)
+        let noLocal = temp.appendingPathComponent("no-sikarugir")
+
+        try await manager.ensureSikarugirRuntime(source: source, localTemplateRoot: noLocal)
+
+        let copied = paths.sikarugirRuntimeDirectory.appendingPathComponent("\(app)/Contents")
+        #expect(fm.fileExists(atPath: copied.appendingPathComponent("Frameworks/libgnutls.30.dylib").path))
+        #expect(fm.fileExists(atPath: copied.appendingPathComponent("SharedSupport/renderer/dxmt/wine/x86_64-windows/d3d11.dll").path))
+        // Apple's D3DMetal is never installed without the user's license acceptance.
+        #expect(!fm.fileExists(atPath: copied.appendingPathComponent("SharedSupport/renderer/d3dmetal").path))
+        #expect(await manager.installedD3DMetalURL() == nil)
+        // Second call is a no-op even if the archive is gone.
+        try fm.removeItem(at: archive)
+        try await manager.ensureSikarugirRuntime(source: source, localTemplateRoot: noLocal)
+    }
+
+    @Test
     func pinnedSikarugirSourceMatchesReleasedTemplate() {
         let source = D3DMetalDownloadSource.sikarugirTemplate
         #expect(source.url.host == "github.com")

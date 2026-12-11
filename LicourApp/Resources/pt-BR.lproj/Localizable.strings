@@ -204,3 +204,5 @@
 "D3DMetal installed to %@." = "D3DMetal instalado em %@.";
 "D3DMetal download failed; Steam will use DXMT. %@" = "Falha ao baixar o D3DMetal; a Steam vai usar DXMT. %@";
 "Download D3DMetal…" = "Baixar D3DMetal...";
+"Preparing Wine runtime…" = "Preparando runtime do Wine...";
+"Could not download the Wine runtime libraries. %@" = "Não foi possível baixar as bibliotecas do runtime do Wine. %@";
