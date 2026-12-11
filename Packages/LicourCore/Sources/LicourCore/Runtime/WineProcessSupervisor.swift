@@ -69,6 +69,12 @@ public actor WineProcessSupervisor {
                 fallbackLibs.append(d3dmetalURL.path)
             }
 
+            let wineRoot = d3dmetalURL.appendingPathComponent("wine", isDirectory: true)
+            if fm.fileExists(atPath: wineRoot.appendingPathComponent("x86_64-windows").path) {
+                // Wine's renderer dispatch expects the parent of the architecture dirs.
+                env["WINEDLLPATH_PREPEND"] = wineRoot.path
+                env["WINEDLLPATH_D3DMETAL"] = wineRoot.path
+            }
             let candidateDLLDirs = [
                 d3dmetalURL.appendingPathComponent("wine/x86_64-unix", isDirectory: true),
                 d3dmetalURL.appendingPathComponent("wine/x86_64-windows", isDirectory: true),

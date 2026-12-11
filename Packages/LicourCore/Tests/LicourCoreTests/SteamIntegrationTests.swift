@@ -270,6 +270,8 @@ struct SteamIntegrationTests {
                 d3dmetalLayerURL: d3dmetalDir
             )
         )
+        #expect(env["WINEDLLPATH_PREPEND"] == unixDir.deletingLastPathComponent().path)
+        #expect(env["WINEDLLPATH_D3DMETAL"] == unixDir.deletingLastPathComponent().path)
         let wineDllPath = try #require(env["WINEDLLPATH"])
         #expect(wineDllPath.contains(unixDir.path))
         #expect(wineDllPath.contains(winDir.path))
