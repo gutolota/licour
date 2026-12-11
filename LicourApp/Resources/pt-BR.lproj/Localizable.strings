@@ -112,8 +112,6 @@
 "Installed Games (%lld)" = "Jogos Instalados (%lld)";
 "No Steam games detected yet" = "Nenhum jogo Steam detectado ainda";
 "No games match your search" = "Nenhum jogo corresponde à busca";
-"New Steam bottles use D3DMetal because a complete local layer is imported." = "Novas bottles Steam usam D3DMetal porque uma camada local completa foi importada.";
-"New Steam bottles use DXMT because no complete D3DMetal layer is imported. To use D3DMetal, import it in Engines first." = "Novas bottles Steam usam DXMT porque nenhuma camada D3DMetal completa foi importada. Para usar D3DMetal, importe-a primeiro em Engines.";
 "Choose SSD…" = "Escolher SSD...";
 "Install Steam (One Click)" = "Instalar Steam (1 clique)";
 "Overlay Isolated" = "Overlay Isolado";
@@ -193,3 +191,16 @@
 "Invalid Licour game shortcut URL." = "URL de atalho do Licour inválida.";
 "Compensate interface scaling (192 DPI)" = "Compensar escala da interface (192 DPI)";
 "Exit Steam and close all games and Wine apps before reopening to apply display changes. DPI affects the whole bottle and may not fix overlay scaling." = "Encerre a Steam e feche todos os jogos e apps do Wine antes de reabrir para aplicar as mudanças de tela. O DPI afeta toda a bottle e pode não corrigir a escala da sobreposição.";
+"New Steam bottles use D3DMetal (DirectX 12) if the DirectX 12 test passes; otherwise DXMT." = "Novas bottles Steam usam D3DMetal (DirectX 12) se o teste de DirectX 12 passar; senão, DXMT.";
+"One-click Steam offers to download D3DMetal for DirectX 12. Without it, Steam uses DXMT." = "O one-click da Steam oferece baixar o D3DMetal para DirectX 12. Sem ele, a Steam usa DXMT.";
+"Steam is ready. DirectX 12 is ready (D3DMetal)." = "Steam pronta. DirectX 12 pronto (D3DMetal).";
+"Steam is ready with DXMT. DirectX 12 is not enabled." = "Steam pronta com DXMT. DirectX 12 não ativado.";
+"Enable DirectX 12 (Apple D3DMetal)?" = "Ativar DirectX 12 (Apple D3DMetal)?";
+"Licour can download Apple's D3DMetal %@ (about 90 MB, from the Sikarugir project) so DirectX 12 games can run. It is licensed by Apple for non-commercial use, under Apple's license. Licour tests DirectX 12 after installing and falls back to DXMT if the test fails." = "O Licour pode baixar o D3DMetal %@ da Apple (cerca de 90 MB, pelo projeto Sikarugir) para rodar jogos DirectX 12. Ele é licenciado pela Apple para uso não comercial, sob a licença da Apple. Depois de instalar, o Licour testa o DirectX 12 e volta para DXMT se o teste falhar.";
+"Accept License and Download" = "Aceitar licença e baixar";
+"Use DXMT Only" = "Usar só DXMT";
+"View License" = "Ver licença";
+"Downloading D3DMetal…" = "Baixando D3DMetal...";
+"D3DMetal installed to %@." = "D3DMetal instalado em %@.";
+"D3DMetal download failed; Steam will use DXMT. %@" = "Falha ao baixar o D3DMetal; a Steam vai usar DXMT. %@";
+"Download D3DMetal…" = "Baixar D3DMetal...";

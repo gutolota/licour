@@ -38,6 +38,66 @@ struct EngineManagerTests {
     }
 
     @Test
+    func downloadsPinnedArchiveAndInstallsOnlyItsD3DMetalLayer() async throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent("licour-d3d-download-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: temp) }
+        let inner = "Template.app/Contents/SharedSupport/renderer/d3dmetal"
+        try SteamIntegrationTests.writeFakeD3DMetalRenderer(at: temp.appendingPathComponent("src/\(inner)"))
+        try Data("dxmt".utf8).write(to: temp.appendingPathComponent("src/Template.app/Contents/other.dll"))
+        let archive = temp.appendingPathComponent("Template.tar.xz")
+        let tar = Process()
+        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        tar.arguments = ["-cJf", archive.path, "-C", temp.appendingPathComponent("src").path, "Template.app"]
+        try tar.run()
+        tar.waitUntilExit()
+        let manager = EngineManager(paths: LicourPaths(baseDirectory: temp.appendingPathComponent("data")))
+        let sha = try await manager.computeSHA256Hex(fileURL: archive)
+        func source(_ digest: String) -> D3DMetalDownloadSource {
+            D3DMetalDownloadSource(url: archive, sha256: digest, archivePath: inner, version: "test",
+                                   licenseURL: URL(string: "https://example.invalid/License.pdf")!)
+        }
+
+        await #expect(throws: EngineManagerError.self) { try await manager.installD3DMetal(from: source(String(repeating: "0", count: 64))) }
+        #expect(await manager.installedD3DMetalURL() == nil)
+
+        let layer = try await manager.installD3DMetal(from: source(sha))
+        #expect(await manager.installedD3DMetalURL() == layer)
+        #expect(fm.fileExists(atPath: layer.appendingPathComponent("License.rtf").path))
+        #expect(!fm.fileExists(atPath: layer.appendingPathComponent("other.dll").path))
+    }
+
+    /// Opt-in hardware test: `LICOUR_REAL_D3D12_DATA=<Licour data dir with an engine and D3DMetal>`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LICOUR_REAL_D3D12_DATA"] != nil))
+    func realDirectX12ProbePassesOnlyWithD3DMetalLayer() async throws {
+        let data = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["LICOUR_REAL_D3D12_DATA"]))
+        let paths = LicourPaths(baseDirectory: data)
+        let manager = EngineManager(paths: paths)
+        let engine = try #require(try await manager.listEngines().first)
+        let layer = try #require(await manager.installedD3DMetalURL())
+        let bottles = BottleManager(paths: paths)
+        let supervisor = WineProcessSupervisor(paths: paths)
+        let bottle = try await bottles.createBottle(name: "D3D12 Probe \(UUID().uuidString.prefix(6))", engineID: engine.id)
+        try await RecipeEngine(paths: paths, bottleManager: bottles, supervisor: supervisor)
+            .initializePrefix(bottle: bottle, engine: engine)
+
+        #expect(await D3D12Probe.run(in: bottle, engine: engine, layer: layer, supervisor: supervisor))
+        let empty = data.appendingPathComponent("empty-layer-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        #expect(!(await D3D12Probe.run(in: bottle, engine: engine, layer: empty, supervisor: supervisor)))
+    }
+
+    @Test
+    func pinnedSikarugirSourceMatchesReleasedTemplate() {
+        let source = D3DMetalDownloadSource.sikarugirTemplate
+        #expect(source.url.host == "github.com")
+        #expect(source.sha256.count == 64)
+        #expect(source.archivePath.hasSuffix("/renderer/d3dmetal"))
+        #expect(D3D12Probe.executable.count == 1024)
+        #expect(D3D12Probe.executable.prefix(2) == Data("MZ".utf8))
+    }
+
+    @Test
     func loadsRealEnginesCatalog() throws {
         let recipesDir = try repoRecipesDirectory()
         let catalog = try EngineCatalogStore(recipesDirectory: recipesDir).loadCatalog()

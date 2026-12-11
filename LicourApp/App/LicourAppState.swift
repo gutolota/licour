@@ -296,6 +296,10 @@ public final class LicourAppState {
             return
         }
 
+        if d3dmetalPath == nil, shouldOfferD3DMetalDownload() {
+            await downloadD3DMetal()
+        }
+
         isProvisioningSteam = true
         busyMessage = String(localized: "Provisioning Steam…")
         steamProvisioningStatus = ProvisioningStep.creatingBottle.localizedDescription
@@ -319,7 +323,9 @@ public final class LicourAppState {
             )
             selectedBottleID = created.id
             selectedSection = .library
-            statusMessage = String(localized: "Bottle '\(created.name)' provisioned successfully.")
+            statusMessage = created.configuration.graphicsBackend == .d3dmetal
+                ? String(localized: "Steam is ready. DirectX 12 is ready (D3DMetal).")
+                : String(localized: "Steam is ready with DXMT. DirectX 12 is not enabled.")
             lastError = nil
             await refreshRuntimeState()
         } catch {
@@ -721,6 +727,51 @@ public final class LicourAppState {
             await refreshRuntimeState()
         } catch {
             lastError = error.localizedDescription.forDisplay
+        }
+    }
+
+    private static let d3dmetalDeclinedKey = "LicourD3DMetalDownloadDeclined"
+
+    /// Asks once whether to download Apple's D3DMetal; the answer is remembered.
+    private func shouldOfferD3DMetalDownload() -> Bool {
+        guard !UserDefaults.standard.bool(forKey: Self.d3dmetalDeclinedKey) else { return false }
+        let accepted = confirmD3DMetalLicense()
+        if !accepted { UserDefaults.standard.set(true, forKey: Self.d3dmetalDeclinedKey) }
+        return accepted
+    }
+
+    private func confirmD3DMetalLicense() -> Bool {
+        let source = D3DMetalDownloadSource.sikarugirTemplate
+        while true {
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Enable DirectX 12 (Apple D3DMetal)?")
+            alert.informativeText = String(localized: "Licour can download Apple's D3DMetal \(source.version) (about 90 MB, from the Sikarugir project) so DirectX 12 games can run. It is licensed by Apple for non-commercial use, under Apple's license. Licour tests DirectX 12 after installing and falls back to DXMT if the test fails.")
+            alert.addButton(withTitle: String(localized: "Accept License and Download"))
+            alert.addButton(withTitle: String(localized: "Use DXMT Only"))
+            alert.addButton(withTitle: String(localized: "View License"))
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: return true
+            case .alertThirdButtonReturn: NSWorkspace.shared.open(source.licenseURL)
+            default: return false
+            }
+        }
+    }
+
+    /// Downloads the pinned D3DMetal layer. Used by one-click Steam and the Engines tab.
+    public func downloadD3DMetal(askFirst: Bool = false) async {
+        if askFirst {
+            guard confirmD3DMetalLicense() else { return }
+            UserDefaults.standard.removeObject(forKey: Self.d3dmetalDeclinedKey)
+        }
+        busyMessage = String(localized: "Downloading D3DMetal…")
+        defer { busyMessage = nil }
+        do {
+            let dest = try await engineManager.installD3DMetal()
+            d3dmetalPath = dest
+            statusMessage = String(localized: "D3DMetal installed to \(dest.displayPath).")
+            lastError = nil
+        } catch {
+            lastError = String(localized: "D3DMetal download failed; Steam will use DXMT. \(error.localizedDescription.forDisplay)")
         }
     }
 

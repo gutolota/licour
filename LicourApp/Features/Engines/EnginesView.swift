@@ -180,6 +180,10 @@ struct EnginesView: View {
                         }
                         .buttonStyle(.bordered)
                     } else {
+                        Button("Download D3DMetal…") {
+                            Task { await appState.downloadD3DMetal(askFirst: true) }
+                        }
+                        .buttonStyle(.borderedProminent)
                         Button("Import D3DMetal / GPTK…") {
                             Task { await appState.importD3DMetalViaPanel() }
                         }

@@ -346,6 +346,7 @@ public actor EngineManager {
             try fm.copyItem(at: frameworkSrc, to: stage.appendingPathComponent("D3DMetal.framework"))
         }
         for (parent, name) in [(renderer, "libd3dshared.dylib"), (renderer, "wine"),
+                               (renderer, "License.rtf"), (renderer, "Acknowledgements.rtf"),
                                (renderer, "x86_64-unix"), (renderer, "x86_64-windows")] {
             let item = parent.appendingPathComponent(name)
             if fm.fileExists(atPath: item.path) {
@@ -375,6 +376,43 @@ public actor EngineManager {
             [layer.appendingPathComponent("wine"), layer].contains { root in
                 modules.allSatisfy { hasPayload(root.appendingPathComponent($0)) }
             }
+    }
+
+    /// Downloads a pinned D3DMetal archive, verifies its SHA-256, and installs only the D3DMetal layer.
+    /// Callers must obtain the user's acceptance of Apple's license before calling this.
+    public func installD3DMetal(from source: D3DMetalDownloadSource = .sikarugirTemplate) async throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: paths.cacheDirectory, withIntermediateDirectories: true)
+        let archive = paths.cacheDirectory.appendingPathComponent(source.url.lastPathComponent)
+        if !fm.fileExists(atPath: archive.path) || !((try? verifySHA256(fileURL: archive, expectedHex: source.sha256)) ?? false) {
+            let (downloaded, response) = try await URLSession.shared.download(from: source.url)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                throw EngineManagerError.downloadFailed(statusCode: http.statusCode, url: source.url)
+            }
+            if fm.fileExists(atPath: archive.path) { try fm.removeItem(at: archive) }
+            try fm.moveItem(at: downloaded, to: archive)
+        }
+        let actual = try computeSHA256Hex(fileURL: archive)
+        guard actual == source.sha256.lowercased() else {
+            try? fm.removeItem(at: archive)
+            throw EngineManagerError.checksumMismatch(expected: source.sha256, actual: actual)
+        }
+        let stage = paths.cacheDirectory.appendingPathComponent(".d3dmetal-download-" + UUID().uuidString)
+        try fm.createDirectory(at: stage, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: stage) }
+        let tar = Process()
+        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        tar.arguments = ["-xf", archive.path, "-C", stage.path, source.archivePath]
+        let stderr = Pipe()
+        tar.standardOutput = Pipe()
+        tar.standardError = stderr
+        try tar.run()
+        tar.waitUntilExit()
+        guard tar.terminationStatus == 0 else {
+            let details = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            throw EngineManagerError.extractionFailed(status: tar.terminationStatus, details: details)
+        }
+        return try importD3DMetal(from: stage.appendingPathComponent(source.archivePath, isDirectory: true))
     }
 
     /// Returns the locally imported D3DMetal layer directory if present.

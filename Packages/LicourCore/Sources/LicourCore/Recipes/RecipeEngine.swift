@@ -4,6 +4,7 @@ import Foundation
 public enum ProvisioningStep: String, Sendable, Equatable {
     case creatingBottle
     case initializingPrefix
+    case testingDirectX12
     case downloadingInstaller
     case runningInstaller
     case completed
@@ -12,6 +13,7 @@ public enum ProvisioningStep: String, Sendable, Equatable {
         switch self {
         case .creatingBottle: return "Creating bottle structure..."
         case .initializingPrefix: return "Initializing Wine prefix (wineboot -u)..."
+        case .testingDirectX12: return "Testing DirectX 12 (D3DMetal)..."
         case .downloadingInstaller: return "Downloading installer..."
         case .runningInstaller: return "Running installer in bottle..."
         case .completed: return "Provisioning complete."
@@ -94,7 +96,7 @@ public actor RecipeEngine {
             recipe.graphicsBackend = layer == nil ? .dxmt : .d3dmetal
         }
         onStep?(.creatingBottle)
-        let bottle = try await bottleManager.createBottle(
+        var bottle = try await bottleManager.createBottle(
             name: bottleName ?? recipe.name,
             customDirectory: customDirectory,
             recipe: recipe,
@@ -103,6 +105,23 @@ public actor RecipeEngine {
 
         onStep?(.initializingPrefix)
         try await initializePrefix(bottle: bottle, engine: engine, useRosetta: useRosetta)
+
+        if recipe.id == "steam", bottle.configuration.graphicsBackend == .d3dmetal {
+            // Keep D3DMetal only if this engine can actually create a DirectX 12 device.
+            onStep?(.testingDirectX12)
+            let layer = await EngineManager(paths: paths).installedD3DMetalURL()
+            let works: Bool
+            if let layer {
+                works = await D3D12Probe.run(in: bottle, engine: engine, layer: layer,
+                                             supervisor: supervisor, useRosetta: useRosetta)
+            } else {
+                works = false
+            }
+            if !works {
+                bottle.configuration.graphicsBackend = .dxmt
+                bottle = try await bottleManager.updateBottle(bottle)
+            }
+        }
 
         if let installer = recipe.installer {
             let installerFileURL: URL

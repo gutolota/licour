@@ -10,6 +10,49 @@ struct SteamIntegrationTests {
         return try #require(found, "Expected to locate repository Recipes/ directory")
     }
 
+    /// Writes a fake D3DMetal renderer tree (framework + Wine DXGI/D3D12 modules) under `renderer`.
+    static func writeFakeD3DMetalRenderer(at renderer: URL) throws {
+        let fm = FileManager.default
+        for path in ["external/D3DMetal.framework/D3DMetal", "external/libd3dshared.dylib", "License.rtf",
+                     "wine/x86_64-unix/dxgi.so", "wine/x86_64-unix/d3d12.so",
+                     "wine/x86_64-windows/dxgi.dll", "wine/x86_64-windows/d3d12.dll"] {
+            let file = renderer.appendingPathComponent(path)
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(path.utf8).write(to: file)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func steamOneClickKeepsD3DMetalOnlyWhenDirectX12ProbePasses(probePasses: Bool) async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("licour-d3d12-probe-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+        let paths = LicourPaths(baseDirectory: tempRoot.appendingPathComponent("LicourData", isDirectory: true))
+        let engineManager = EngineManager(paths: paths)
+        let bottleManager = BottleManager(paths: paths)
+        let recipeEngine = RecipeEngine(paths: paths, bottleManager: bottleManager)
+        let engine = try await makeFakeWineEngine(in: tempRoot, engineManager: engineManager)
+        if !probePasses { try Data().write(to: engine.wineBinaryURL.deletingLastPathComponent().appendingPathComponent("fail-d3d12")) }
+        try Self.writeFakeD3DMetalRenderer(at: tempRoot.appendingPathComponent("renderer/d3dmetal"))
+        let layer = try await engineManager.importD3DMetal(from: tempRoot.appendingPathComponent("renderer/d3dmetal"))
+        let installer = tempRoot.appendingPathComponent("SteamSetup.exe")
+        try Data("MZ".utf8).write(to: installer)
+        let steamRecipe = try #require(try RecipeStore(recipesDirectory: repoRecipesDirectory()).bottleRecipe(id: "steam"))
+        let steps = StepRecorder()
+
+        let bottle = try await recipeEngine.provisionBottle(from: steamRecipe, engine: engine, localInstallerURL: installer,
+                                                            useRosetta: false, onStep: { steps.record($0) })
+
+        #expect(steps.snapshot().contains(.testingDirectX12))
+        #expect(try String(contentsOf: bottle.path.appendingPathComponent(".d3d12-probe"), encoding: .utf8)
+            .contains(layer.appendingPathComponent("wine").path))
+        #expect(!fm.fileExists(atPath: bottle.path.appendingPathComponent("drive_c/licour/\(D3D12Probe.executableName)").path))
+        let expected: GraphicsBackend = probePasses ? .d3dmetal : .dxmt
+        #expect(bottle.configuration.graphicsBackend == expected)
+        let stored = try #require(try await bottleManager.listBottles().first { $0.id == bottle.id })
+        #expect(stored.configuration.graphicsBackend == expected)
+    }
+
     private func makeFakeWineEngine(in tempRoot: URL, engineManager: EngineManager) async throws -> InstalledEngine {
         let fm = FileManager.default
         let engineSrc = tempRoot.appendingPathComponent("FakeWineCX", isDirectory: true)
@@ -30,6 +73,12 @@ struct SteamIntegrationTests {
             mkdir -p "$WINEPREFIX/drive_c/Program Files (x86)/Steam"
             echo "STEAM_EXE" > "$WINEPREFIX/drive_c/Program Files (x86)/Steam/steam.exe"
             echo "INSTALLER_RAN:$EXEC"
+            exit 0
+            ;;
+          *licour-d3d12-probe.exe)
+            echo "PROBE_LAYER:$WINEDLLPATH_D3DMETAL" > "$WINEPREFIX/.d3d12-probe"
+            if [ -f "$(dirname "$0")/fail-d3d12" ]; then echo FAIL; exit 1; fi
+            echo PASS
             exit 0
             ;;
           *steam.exe)

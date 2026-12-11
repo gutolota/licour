@@ -35,7 +35,7 @@ Licour is a native SwiftUI app plus a command-line tool (`licour`) that manages 
 
 - **Wine / WineCX** engines (e.g. Sikarugir and Gcenx builds)
 - **DXMT** (Direct3D 10/11 → Metal) and **DXVK**
-- Optional import of a **locally installed** Apple D3DMetal / Game Porting Toolkit
+- Optional Apple D3DMetal for DirectX 12: download it after accepting Apple's license, or import a **locally installed** Game Porting Toolkit
 
 Licour does not ship any third-party binaries. Engines and layers are downloaded from their upstream releases, or imported from copies you already have (see [Third-party software](#third-party-software-and-trademarks)).
 
@@ -132,9 +132,9 @@ licour engine install-dxmt ~/Downloads/dxmt-v0.81.tar.gz --engine <engine-id>
 
 ### 4. Install Steam and play
 
-On a clean machine, one-click Steam setup uses **DXMT**. Licour does not download D3DMetal. To prefer it, open **Engines → Import D3DMetal / GPTK…** before creating the bottle and select your local wrapper or renderer folder. The import must include the framework binary and both Windows and Unix DXGI and D3D12 modules; the framework alone is not enough.
+One-click Steam setup offers to download Apple's **D3DMetal 4.0b3** for DirectX 12. Licour downloads it from a pinned Sikarugir Template release, checks its SHA-256, and installs only the D3DMetal layer. Apple's license allows non-commercial distribution, and the user accepts it before the download. If the user declines, the download fails, or the layer is missing, Steam uses **DXMT**. You can also download it later in **Engines** or import a local copy with **Import D3DMetal / GPTK…**.
 
-Setup checks the installed files again when creating each Steam bottle. A complete import selects **D3DMetal**; a missing or incomplete layer selects **DXMT**. This does not change existing bottles or per-game overrides such as R.E.P.O.’s DXMT recipe.
+When a Steam bottle is created with D3DMetal, Licour runs a 1 KB test program that creates a DirectX 12 device in that bottle. The bottle keeps **D3DMetal** only if the test passes; otherwise it switches to **DXMT**. This proves that DirectX 12 starts with this engine on this Mac, not that every game works. Existing bottles and per-game overrides such as R.E.P.O.’s DXMT recipe do not change.
 
 ```bash
 licour steam install --engine <engine-id> --path Recipes   # creates the "Steam" bottle
@@ -152,6 +152,7 @@ licour engine list | catalog | detect
 licour engine import <archive-or-dir> --name <name> [--version <ver>] [--kind wineCX|wineUpstream|custom]
 licour engine install-dxmt <archive-or-dir> --engine <id> [--version <ver>]
 licour engine import-d3dmetal <dir>
+licour engine download-d3dmetal --accept-apple-license
 licour engine download <catalog-id> [--engine <target-engine-id>] [--path <recipes-dir>]
 
 licour bottle list | show <id> | create <name> [--recipe <id>] [--engine <id>] [--dir <path>]
@@ -245,7 +246,7 @@ Licour is released under the [MIT License](LICENSE). It **does not include or re
 
 - **Wine / WineCX** (LGPL-2.1-or-later): builds from [Sikarugir-App/Engines](https://github.com/Sikarugir-App/Engines) and [Gcenx/macOS_Wine_builds](https://github.com/Gcenx/macOS_Wine_builds).
 - **DXMT** ([3Shain/dxmt](https://github.com/3Shain/dxmt)) and **DXVK**: each is subject to its own license.
-- **D3DMetal / Game Porting Toolkit**: Apple software under Apple's license terms. Licour only imports a copy the user has already obtained, and never redistributes it.
+- **D3DMetal / Game Porting Toolkit**: Apple software under Apple's license terms. Licour does not bundle it. After the user accepts Apple's license, Licour can download it from the Sikarugir Template release; it can also import a local copy. Apple's license allows non-commercial distribution only.
 - **Steam**: the installer is downloaded from Valve's official CDN at install time.
 
 Steam and R.E.P.O. are trademarks of their respective owners, as are CrossOver, Apple, Metal and macOS. Licour is an independent project. It is not affiliated with or endorsed by Valve, CodeWeavers, Apple, Sikarugir, or any game developer or publisher.

@@ -67,6 +67,7 @@ struct LicourCLIMain {
           licour engine import <archive-or-dir> --name <name> [--version <ver>] [--kind wineCX|wineUpstream|custom]
           licour engine install-dxmt <archive-or-dir> --engine <id> [--version <ver>]
           licour engine import-d3dmetal <dir>
+          licour engine download-d3dmetal --accept-apple-license
           licour engine download <catalog-id> [--engine <target-engine-id>] [--path <recipes-dir>]
 
           licour bottle list
@@ -549,6 +550,16 @@ struct LicourCLIMain {
                 }
                 let dest = try await manager.importD3DMetal(from: URL(fileURLWithPath: sourcePath))
                 print("D3DMetal imported to: \(dest.path)")
+                return 0
+
+            case "download-d3dmetal":
+                let source = D3DMetalDownloadSource.sikarugirTemplate
+                guard subArgs.contains("--accept-apple-license") else {
+                    fputs("D3DMetal \(source.version) is licensed by Apple for non-commercial use: \(source.licenseURL.absoluteString)\nRe-run with --accept-apple-license to download it.\n", stderr)
+                    return 1
+                }
+                let dest = try await manager.installD3DMetal(from: source)
+                print("D3DMetal \(source.version) installed to: \(dest.path)")
                 return 0
 
             case "download":
