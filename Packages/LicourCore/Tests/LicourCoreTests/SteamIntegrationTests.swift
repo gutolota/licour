@@ -46,6 +46,8 @@ struct SteamIntegrationTests {
         #expect(steps.snapshot().contains(.testingDirectX12))
         #expect(try String(contentsOf: bottle.path.appendingPathComponent(".d3d12-probe"), encoding: .utf8)
             .contains(layer.appendingPathComponent("wine").path))
+        #expect(try String(contentsOf: bottle.path.appendingPathComponent(".d3d12-probe"), encoding: .utf8)
+            .contains("winedbg.exe=d"))
         #expect(!fm.fileExists(atPath: bottle.path.appendingPathComponent("drive_c/licour/\(D3D12Probe.executableName)").path))
         let expected: GraphicsBackend = probePasses ? .d3dmetal : .dxmt
         #expect(bottle.configuration.graphicsBackend == expected)
@@ -76,7 +78,7 @@ struct SteamIntegrationTests {
             exit 0
             ;;
           *licour-d3d12-probe.exe)
-            echo "PROBE_LAYER:$WINEDLLPATH_D3DMETAL" > "$WINEPREFIX/.d3d12-probe"
+            echo "PROBE_LAYER:$WINEDLLPATH_D3DMETAL OVERRIDES:$WINEDLLOVERRIDES" > "$WINEPREFIX/.d3d12-probe"
             if [ -f "$(dirname "$0")/fail-d3d12" ]; then echo FAIL; exit 1; fi
             echo PASS
             exit 0

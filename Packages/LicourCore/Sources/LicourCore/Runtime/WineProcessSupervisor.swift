@@ -151,7 +151,12 @@ public actor WineProcessSupervisor {
         }
 
         for (key, value) in request.extraEnvironment {
-            env[key] = value
+            // Extra DLL overrides extend the bottle's overrides instead of replacing them.
+            if key == "WINEDLLOVERRIDES", let existing = env[key], !existing.isEmpty {
+                env[key] = existing + ";" + value
+            } else {
+                env[key] = value
+            }
         }
 
         return env

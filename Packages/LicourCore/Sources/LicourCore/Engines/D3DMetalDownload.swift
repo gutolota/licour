@@ -77,6 +77,8 @@ public enum D3D12Probe {
                 executable: exe.path,
                 workingDirectory: dir,
                 useRosetta: useRosetta,
+                // A crashing probe must fail quietly, never open Wine's "Program Error" dialog.
+                extraEnvironment: ["WINEDLLOVERRIDES": "winedbg.exe=d"],
                 d3dmetalLayerURL: layer
             ),
             timeoutSeconds: 90
