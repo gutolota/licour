@@ -19,6 +19,12 @@ public struct EngineCatalogEntry: Codable, Sendable, Equatable, Identifiable {
     public let githubRepo: String?
     public let assetPattern: String?
     public let notes: String?
+    /// SPDX licence of the downloaded component, shown before download.
+    public let license: String?
+    /// Who makes the component (credited before download and in THIRD_PARTY_NOTICES.md).
+    public let authors: String?
+    /// Corresponding source code for exactly the pinned release (tag URL).
+    public let sourceURL: URL?
 
     public init(
         id: String,
@@ -30,7 +36,10 @@ public struct EngineCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         sha256: String? = nil,
         githubRepo: String? = nil,
         assetPattern: String? = nil,
-        notes: String? = nil
+        notes: String? = nil,
+        license: String? = nil,
+        authors: String? = nil,
+        sourceURL: URL? = nil
     ) {
         self.id = id
         self.name = name
@@ -42,6 +51,21 @@ public struct EngineCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         self.githubRepo = githubRepo
         self.assetPattern = assetPattern
         self.notes = notes
+        self.license = license
+        self.authors = authors
+        self.sourceURL = sourceURL
+    }
+
+    /// Licence and attribution notice printed before downloading this entry; nil without licence metadata.
+    public var licenseNotice: String? {
+        guard let license else { return nil }
+        var lines = ["\(name) \(version)"]
+        if let authors { lines.append("Authors: \(authors)") }
+        lines.append("Licence: \(license)")
+        if let sourceURL { lines.append("Source code: \(sourceURL.absoluteString)") }
+        lines.append("Downloaded at runtime from the upstream release, unmodified, not bundled with Licour. "
+                     + "See THIRD_PARTY_NOTICES.md for every component it contains.")
+        return lines.joined(separator: "\n")
     }
 }
 

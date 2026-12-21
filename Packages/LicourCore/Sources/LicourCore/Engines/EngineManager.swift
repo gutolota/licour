@@ -566,6 +566,7 @@ public actor EngineManager {
         if let expectedSHA = entry.sha256, !expectedSHA.isEmpty {
             let actualSHA = try computeSHA256Hex(fileURL: cachedFile)
             if actualSHA.lowercased() != expectedSHA.lowercased() {
+                try? fm.removeItem(at: cachedFile)
                 throw EngineManagerError.checksumMismatch(expected: expectedSHA, actual: actualSHA)
             }
         }

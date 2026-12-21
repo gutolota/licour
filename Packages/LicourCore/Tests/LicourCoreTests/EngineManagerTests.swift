@@ -176,6 +176,59 @@ struct EngineManagerTests {
         let ids = Set(catalog.entries.map(\.id))
         #expect(ids.contains("winecx-sikarugir-latest"))
         #expect(ids.contains("dxmt-latest"))
+
+        let ms = try #require(catalog.entries.first { $0.id == "metalsharp-wine-16-arm64" })
+        #expect(ms.sha256 == "6405412933e4043f94dcc1ed92ac1c6cd0674d5d6586edda8fdb640eea912a43")
+        #expect(ms.downloadURL?.absoluteString
+            == "https://github.com/metalsharp/MetalSharp-Wine/releases/download/v16.0/metalsharp-wine-16.0-arm64.tar.xz")
+        #expect(ms.githubRepo == nil)  // pinned asset, never "latest"
+        #expect(ms.license == "AGPL-3.0")
+        #expect(ms.sourceURL?.absoluteString == "https://github.com/metalsharp/MetalSharp-Wine/tree/v16.0")
+        let notice = try #require(ms.licenseNotice)
+        #expect(notice.contains("AGPL-3.0"))
+        #expect(notice.contains("https://github.com/metalsharp/MetalSharp-Wine/tree/v16.0"))
+        #expect(notice.contains("not bundled"))
+        #expect(ms.notes?.contains("AGPL-3.0") == true)
+        // Entries without licence metadata have no notice.
+        #expect(catalog.entries.first { $0.id == "dxmt-latest" }?.licenseNotice == nil)
+    }
+
+    /// A pinned catalog download with the wrong SHA-256 installs nothing and leaves no cached archive.
+    @Test
+    func catalogDownloadFailsClosedOnChecksumMismatch() async throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent("licour-pinned-dl-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: temp) }
+        let bin = temp.appendingPathComponent("src/ms/bin")
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        try Data(EngineArchitectureTests.arm64Header).write(to: bin.appendingPathComponent("wineserver"))
+        try "#!/bin/sh\nexec \"$0-launcher\" \"$@\"\n".write(to: bin.appendingPathComponent("wine"), atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appendingPathComponent("wine").path)
+        let archive = temp.appendingPathComponent("ms.tar.xz")
+        let tar = Process()
+        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        tar.arguments = ["-cJf", archive.path, "-C", temp.appendingPathComponent("src").path, "ms"]
+        try tar.run()
+        tar.waitUntilExit()
+
+        let paths = LicourPaths(baseDirectory: temp.appendingPathComponent("data"))
+        let manager = EngineManager(paths: paths)
+        let store = EngineCatalogStore(catalogURL: temp.appendingPathComponent("unused.json"))
+        func entry(_ sha: String) -> EngineCatalogEntry {
+            EngineCatalogEntry(id: "ms", name: "MS", version: "16.0", category: .engine, kind: .wineUpstream,
+                               downloadURL: archive, sha256: sha)
+        }
+
+        await #expect(throws: EngineManagerError.self) {
+            _ = try await manager.downloadAndInstall(entry: entry(String(repeating: "0", count: 64)), catalogStore: store)
+        }
+        #expect(try await manager.listEngines().isEmpty)
+        #expect(!fm.fileExists(atPath: paths.cacheDirectory.appendingPathComponent("ms.tar.xz").path))
+
+        let installed = try await manager.downloadAndInstall(entry: entry(try await manager.computeSHA256Hex(fileURL: archive)),
+                                                             catalogStore: store)
+        #expect(installed.architecture == .arm64)
+        #expect(installed.source == .catalogDownload)
     }
 
     @Test

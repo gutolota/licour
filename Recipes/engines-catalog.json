@@ -32,6 +32,19 @@
       "notes": "Upstream macOS builds maintained by Gcenx. Useful as an alternative engine or as a fallback for testing."
     },
     {
+      "id": "metalsharp-wine-16-arm64",
+      "name": "MetalSharp-Wine 16.0 (arm64 + FEX, experimental)",
+      "version": "16.0",
+      "category": "engine",
+      "kind": "wineUpstream",
+      "downloadURL": "https://github.com/metalsharp/MetalSharp-Wine/releases/download/v16.0/metalsharp-wine-16.0-arm64.tar.xz",
+      "sha256": "6405412933e4043f94dcc1ed92ac1c6cd0674d5d6586edda8fdb640eea912a43",
+      "license": "AGPL-3.0",
+      "authors": "The MetalSharp project and contributors; bundles Wine (the Wine project authors, LGPL-2.1-or-later), FEX (FEX-Emu contributors, MIT) and Mullion/DXMT (Feifan He for CodeWeavers and Mullion contributors, LGPL-2.1-or-later)",
+      "sourceURL": "https://github.com/metalsharp/MetalSharp-Wine/tree/v16.0",
+      "notes": "Native arm64 Wine with FEX for x86-64 code and ARM64EC graphics (DXMT only). MetalSharp-Wine is AGPL-3.0 (by the MetalSharp project; Wine, FEX and Mullion/DXMT keep their own licences). Downloaded at runtime from the upstream v16.0 release, unmodified, never bundled with Licour; source: https://github.com/metalsharp/MetalSharp-Wine/tree/v16.0. Create a NEW bottle with this engine; x86_64 bottles cannot be switched to it."
+    },
+    {
       "id": "dxmt-latest",
       "name": "DXMT (D3D10/11 → Metal)",
       "version": "latest",
