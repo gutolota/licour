@@ -81,6 +81,12 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
     /// Wine Mac driver Retina mode (full native resolution).
     public var retinaMode: Bool
     public var retinaDPICompensation: Bool
+    /// Architecture of the engine the prefix was created with (its system32). `nil` for bottles
+    /// saved before 0.3.0 or created without an engine.
+    public var engineArchitecture: EngineArchitecture?
+
+    /// Bottles saved before 0.3.0 have no architecture and are x86_64.
+    public var effectiveEngineArchitecture: EngineArchitecture { engineArchitecture ?? .x86_64 }
 
     public init(
         windowsVersion: WindowsVersion = .win10,
@@ -92,8 +98,10 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
         dllOverrides: [String: DLLOverrideMode] = [:],
         steamOptions: SteamBottleOptions? = nil,
         retinaMode: Bool = false,
-        retinaDPICompensation: Bool = false
+        retinaDPICompensation: Bool = false,
+        engineArchitecture: EngineArchitecture? = nil
     ) {
+        self.engineArchitecture = engineArchitecture
         self.retinaMode = retinaMode
         self.retinaDPICompensation = retinaDPICompensation
         self.windowsVersion = windowsVersion
@@ -108,7 +116,8 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case windowsVersion, engineID, graphicsBackend, syncMode, metalHUDEnabled,
-             environmentVariables, dllOverrides, steamOptions, retinaMode, retinaDPICompensation
+             environmentVariables, dllOverrides, steamOptions, retinaMode, retinaDPICompensation,
+             engineArchitecture
     }
 
     public init(from decoder: Decoder) throws {
@@ -123,6 +132,7 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
         steamOptions = try c.decodeIfPresent(SteamBottleOptions.self, forKey: .steamOptions)
         retinaMode = try c.decodeIfPresent(Bool.self, forKey: .retinaMode) ?? false
         retinaDPICompensation = try c.decodeIfPresent(Bool.self, forKey: .retinaDPICompensation) ?? false
+        engineArchitecture = try c.decodeIfPresent(EngineArchitecture.self, forKey: .engineArchitecture)
     }
 
     /// Computes final Wine launch environment variables, optionally applying a game recipe on top.

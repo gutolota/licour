@@ -10,6 +10,67 @@ struct BottleManagerTests {
         return try #require(found, "Expected to locate repository Recipes/ directory")
     }
 
+    /// A prefix created by one engine architecture has that architecture's system32, so an
+    /// initialized bottle must not switch between x86_64 and arm64 engines (CLI set-engine and UI).
+    @Test
+    func rejectsSwitchingInitializedBottleBetweenEngineArchitectures() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("licour-arch-switch-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+        let paths = LicourPaths(baseDirectory: tempRoot.appendingPathComponent("LicourData", isDirectory: true))
+        let engines = EngineManager(paths: paths)
+        func importEngine(_ name: String, header: [UInt8]) async throws -> InstalledEngine {
+            let bin = tempRoot.appendingPathComponent("\(name)/bin", isDirectory: true)
+            try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+            try Data(header).write(to: bin.appendingPathComponent("wine"))
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appendingPathComponent("wine").path)
+            return try await engines.importEngine(from: bin.deletingLastPathComponent(), name: name, version: "1")
+        }
+        let x86 = try await importEngine("x86", header: EngineArchitectureTests.x86Header)
+        let x86b = try await importEngine("x86b", header: EngineArchitectureTests.x86Header)
+        let arm = try await importEngine("arm", header: EngineArchitectureTests.arm64Header)
+        let manager = BottleManager(paths: paths)
+
+        var bottle = try await manager.createBottle(name: "Rosetta", engineID: x86.id)
+        #expect(bottle.configuration.engineArchitecture == .x86_64)
+        let armBottle = try await manager.createBottle(name: "FEX", engineID: arm.id)
+        #expect(armBottle.configuration.engineArchitecture == .arm64)
+
+        // Not initialized yet (no drive_c/windows): any engine may still be chosen.
+        bottle.configuration.engineID = arm.id
+        bottle = try await manager.updateBottle(bottle)
+        #expect(bottle.configuration.engineArchitecture == .arm64)
+        bottle.configuration.engineID = x86.id
+        bottle = try await manager.updateBottle(bottle)
+        #expect(bottle.configuration.engineArchitecture == .x86_64)
+
+        // Initialized: same architecture is fine, the other one is rejected and nothing is saved.
+        try fm.createDirectory(at: bottle.driveCURL.appendingPathComponent("windows/system32"), withIntermediateDirectories: true)
+        bottle.configuration.engineID = x86b.id
+        bottle = try await manager.updateBottle(bottle)
+        bottle.configuration.engineID = arm.id
+        await #expect(throws: BottleManagerError.self) { try await manager.updateBottle(bottle) }
+        do {
+            try await manager.updateBottle(bottle)
+        } catch BottleManagerError.architectureMismatch(let bottleArch, let engineArch) {
+            #expect(bottleArch == .x86_64)
+            #expect(engineArch == .arm64)
+        }
+        #expect(try await manager.bottle(idOrName: "Rosetta")?.configuration.engineID == x86b.id)
+
+        // Bottles saved before 0.3.0 (no engineArchitecture) count as x86_64.
+        var legacy = try await manager.createBottle(name: "Legacy")
+        #expect(legacy.configuration.engineArchitecture == nil)
+        try fm.createDirectory(at: legacy.driveCURL.appendingPathComponent("windows"), withIntermediateDirectories: true)
+        legacy.configuration.engineID = arm.id
+        await #expect(throws: BottleManagerError.self) { try await manager.updateBottle(legacy) }
+
+        let legacyJSON = #"{"windowsVersion":"win10","graphicsBackend":"dxmt","syncMode":"msync"}"#
+        let decoded = try JSONDecoder().decode(BottleConfiguration.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.engineArchitecture == nil)
+        #expect(decoded.effectiveEngineArchitecture == .x86_64)
+    }
+
     @Test
     func createsPersistsAndHandlesExternalBottleLocations() async throws {
         let fm = FileManager.default

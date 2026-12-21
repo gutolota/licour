@@ -8,6 +8,7 @@ public enum BottleManagerError: Error, LocalizedError, Sendable {
     case directoryAlreadyContainsBottle(URL)
     case externalLocationUnavailable(URL)
     case bottleBusy(URL)
+    case architectureMismatch(bottle: EngineArchitecture, engine: EngineArchitecture)
 
     public var errorDescription: String? {
         switch self {
@@ -23,6 +24,8 @@ public enum BottleManagerError: Error, LocalizedError, Sendable {
             return "Bottle directory is not accessible on disk (SSD unmounted?): \(url.path)"
         case .bottleBusy(let url):
             return "Close Steam, games, and other Wine processes before moving this bottle to Trash: \(url.path)"
+        case .architectureMismatch(let bottle, let engine):
+            return "This bottle was created with an \(bottle.displayName) engine and cannot switch to an \(engine.displayName) engine. Create a new bottle with that engine instead."
         }
     }
 }
@@ -178,8 +181,11 @@ public actor BottleManager {
             try fm.createDirectory(at: driveCURL, withIntermediateDirectories: true)
         }
 
-        let config = recipe?.makeConfiguration(engineID: engineID)
+        var config = recipe?.makeConfiguration(engineID: engineID)
             ?? BottleConfiguration(engineID: engineID)
+        if let engineID {
+            config.engineArchitecture = installedEngineArchitecture(id: engineID)
+        }
 
         let now = Date()
         let bottle = Bottle(
@@ -225,6 +231,16 @@ public actor BottleManager {
         updated.updatedAt = Date()
 
         let metadataURL = updated.path.appendingPathComponent(Self.metadataFilename, isDirectory: false)
+        let stored = try? decodeBottle(at: metadataURL)
+        if let newEngineID = bottle.configuration.engineID, newEngineID != stored?.configuration.engineID,
+           let newArchitecture = installedEngineArchitecture(id: newEngineID) {
+            let current = (stored ?? bottle).configuration.effectiveEngineArchitecture
+            let initialized = fm.fileExists(atPath: bottle.driveCURL.appendingPathComponent("windows").path)
+            if initialized, current != newArchitecture {
+                throw BottleManagerError.architectureMismatch(bottle: current, engine: newArchitecture)
+            }
+            updated.configuration.engineArchitecture = newArchitecture
+        }
         try encodeBottle(updated, to: metadataURL)
 
         index[idx].name = updated.name
@@ -279,6 +295,11 @@ public actor BottleManager {
     }
 
     // MARK: - Persistence Helpers
+
+    /// Architecture of an installed engine, or nil if the engine is not in `engines.json`.
+    private func installedEngineArchitecture(id: String) -> EngineArchitecture? {
+        (try? EngineManager.readEngines(paths: paths))?.first { $0.id == id }?.effectiveArchitecture
+    }
 
     private func validateBottleLocation(_ url: URL) throws {
         if try StoragePath.overlaps(url, paths.cacheDirectory) { throw CleanupError.unsafePath(url) }

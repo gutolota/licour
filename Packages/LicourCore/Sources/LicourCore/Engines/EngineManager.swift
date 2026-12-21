@@ -54,6 +54,11 @@ public actor EngineManager {
     // MARK: - Persistence & Queries
 
     public func listEngines() throws -> [InstalledEngine] {
+        try Self.readEngines(paths: paths)
+    }
+
+    /// Reads `engines.json` without going through the actor (used by `BottleManager`).
+    nonisolated static func readEngines(paths: LicourPaths) throws -> [InstalledEngine] {
         let fm = FileManager.default
         guard fm.fileExists(atPath: paths.enginesIndexFile.path) else {
             return []
