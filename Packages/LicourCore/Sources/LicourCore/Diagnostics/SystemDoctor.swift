@@ -49,15 +49,36 @@ public struct DoctorReport: Codable, Sendable, Equatable {
 public struct SystemDoctor: Sendable {
     public init() {}
 
-    public func run() -> DoctorReport {
+    /// `engines`: installed engines; each arm64 engine gets a FEX check.
+    public func run(engines: [InstalledEngine] = []) -> DoctorReport {
         let checks = [
             checkArchitecture(),
             checkMacOSVersion(),
             checkRosetta2(),
             checkRequiredTools(),
             checkLocalCompatibilityLayers()
-        ]
+        ] + engines.filter { $0.effectiveArchitecture == .arm64 }.map(checkFEX)
         return DoctorReport(checks: checks)
+    }
+
+    /// arm64 engines run x86-64 Windows code through FEX's ARM64EC module.
+    func checkFEX(_ engine: InstalledEngine) -> DoctorCheckResult {
+        let dll = engine.libDirectoryURL.appendingPathComponent("wine/aarch64-windows/libarm64ecfex.dll")
+        if FileManager.default.fileExists(atPath: dll.path) {
+            return DoctorCheckResult(
+                id: "fex-\(engine.id)",
+                title: "FEX (\(engine.name))",
+                status: .pass,
+                summary: "FEX: ok (\(dll.path))"
+            )
+        }
+        return DoctorCheckResult(
+            id: "fex-\(engine.id)",
+            title: "FEX (\(engine.name))",
+            status: .fail,
+            summary: "FEX: missing (\(dll.path))",
+            remediation: "Reinstall the engine: licour engine download metalsharp-wine-16-arm64"
+        )
     }
 
     private func checkArchitecture() -> DoctorCheckResult {
