@@ -1,7 +1,7 @@
 import Foundation
 import LicourCore
 
-private let licourVersion = "0.1.0-phase3"
+private let licourVersion = "0.3.0"
 
 @main
 struct LicourCLIMain {
@@ -67,7 +67,7 @@ struct LicourCLIMain {
           licour engine import <archive-or-dir> --name <name> [--version <ver>] [--kind wineCX|wineUpstream|custom]
           licour engine install-dxmt <archive-or-dir> --engine <id> [--version <ver>]
           licour engine import-d3dmetal <gptk-dmg-or-dir>   # Apple Game Porting Toolkit you downloaded yourself
-          licour engine import-runtime <dir-or-archive>      # output of scripts/build-runtime.sh
+          licour engine import-runtime <runtime-dir>         # extracted folder containing RUNTIME.json, not an archive
           licour engine runtime
           licour engine download <catalog-id> [--engine <target-engine-id>] [--path <recipes-dir>]
 
@@ -264,14 +264,7 @@ struct LicourCLIMain {
                     fputs("Error: recipe 'steam' not found in \(dir.path).\n", stderr)
                     return 1
                 }
-                let selectedEngine: InstalledEngine?
-                if let engineID = optionValue("--engine", in: subArgs) {
-                    selectedEngine = try await engineManager.engine(id: engineID)
-                } else {
-                    // arm64 engines are opt-in: only used when passed with --engine.
-                    selectedEngine = InstalledEngine.implicitDefault(in: try await engineManager.listEngines())
-                }
-                guard let engine = selectedEngine else {
+                guard let engine = try await engineManager.engineForNewBottle(id: optionValue("--engine", in: subArgs)) else {
                     fputs("Error: no engine installed. Run `licour engine download` or `licour engine import` first.\n", stderr)
                     return 1
                 }
@@ -565,7 +558,7 @@ struct LicourCLIMain {
             case "import-runtime":
                 let pos = positionalArgs(in: subArgs, valueFlags: [])
                 guard let sourcePath = pos.first else {
-                    fputs("Usage: licour engine import-runtime <dir-or-archive>  (built by scripts/build-runtime.sh)\n", stderr)
+                    fputs("Usage: licour engine import-runtime <runtime-dir>  (extract first; select the folder containing RUNTIME.json)\n", stderr)
                     return 1
                 }
                 let runtime = try await manager.importRuntime(from: URL(fileURLWithPath: sourcePath))
@@ -577,7 +570,7 @@ struct LicourCLIMain {
 
             case "runtime":
                 guard let runtime = await manager.installedRuntime() else {
-                    print("No Licour runtime installed. Build it with scripts/build-runtime.sh and run: licour engine import-runtime <dir>")
+                    print("No Licour runtime installed. Extract a trusted runtime or build it with scripts/build-runtime.sh, then run: licour engine import-runtime <runtime-dir>")
                     return 1
                 }
                 print("Licour runtime \(runtime.manifest.version) (\(runtime.manifest.architecture)) at \(runtime.directory.path)")
@@ -679,7 +672,7 @@ struct LicourCLIMain {
                     }
                 }
                 let customDir = optionValue("--dir", in: subArgs).map { URL(fileURLWithPath: $0, isDirectory: true) }
-                let engineID = optionValue("--engine", in: subArgs)
+                let engineID = try await EngineManager().engineForNewBottle(id: optionValue("--engine", in: subArgs))?.id
                 let bottle = try await manager.createBottle(
                     name: name,
                     customDirectory: customDir,
@@ -782,21 +775,7 @@ struct LicourCLIMain {
                 return 1
             }
 
-            let engineID = optionValue("--engine", in: headArgs) ?? bottle.configuration.engineID
-            let selectedEngine: InstalledEngine?
-            if let engineID {
-                selectedEngine = try await engineManager.engine(id: engineID)
-            } else {
-                selectedEngine = InstalledEngine.implicitDefault(
-                    in: try await engineManager.listEngines(),
-                    architecture: bottle.configuration.effectiveEngineArchitecture
-                )
-            }
-
-            guard let engine = selectedEngine else {
-                fputs("No engine installed/selected for bottle '\(bottle.name)'.\n", stderr)
-                return 1
-            }
+            let engine = try await engineManager.launchEngine(for: bottle, overrideID: optionValue("--engine", in: headArgs))
 
             var gameRecipe: GameRecipe?
             if let appIDText = optionValue("--game-appid", in: headArgs), let appID = Int(appIDText) {

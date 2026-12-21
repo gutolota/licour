@@ -50,9 +50,20 @@ struct EngineArchitectureTests {
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appendingPathComponent("wine").path)
             _ = try await engines.importEngine(from: bin.deletingLastPathComponent(), name: name, version: "1")
         }
-        let bottle = Bottle(name: "B", path: root.appendingPathComponent("b"))
-        let resolved = try await SteamIntegrationService(paths: paths, engineManager: engines).resolveEngine(for: bottle)
-        #expect(resolved.name == "WineCX")
+        let service = SteamIntegrationService(paths: paths, engineManager: engines)
+        for arch in [EngineArchitecture.x86_64, .arm64] {
+            var bottle = Bottle(name: "B", path: root.appendingPathComponent("b"))
+            bottle.configuration.engineArchitecture = arch
+            let resolved = try await service.resolveEngine(for: bottle)
+            #expect(resolved.effectiveArchitecture == arch)
+            bottle.configuration.engineID = "missing"
+            do {
+                _ = try await service.resolveEngine(for: bottle)
+                Issue.record("Substituted a different engine for a missing pin")
+            } catch EngineManagerError.engineNotFound(let id) {
+                #expect(id == "missing")
+            }
+        }
     }
 
     static let arm64Header: [UInt8] = [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00, 0x00, 0x01]

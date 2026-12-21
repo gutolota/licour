@@ -1,6 +1,12 @@
 # Runtime sources: what Licour gets from where
 
-Status: 2026-12-20. Decision by Gustavo: stop using assets from the Sikarugir repositories and build our
+**Current (2026-12-21):** new x86_64 bottles prefer [Licour Wine 26.3.0-1](https://github.com/gutolota/licour/releases/tag/wine-cx26.3.0-1) from the CodeWeavers public Wine sources. The release includes original sources, patches, build kit, runtime sources, Mono and Gecko sources. Catalog install verifies both the engine and [DXMT v0.80 builtin](https://github.com/3Shain/dxmt/releases/tag/v0.80) (`8f260e36b5739e68f3bad613381441385c4dc7b85b78ba8de653d5a6a264529d`) and stages DXMT privately outside `lib/wine`. Manual layer selection takes priority. The Windows profile is `drive_c/users/crossover`. MetalSharp-Wine remains the opt-in arm64 engine. Existing bottles are not migrated.
+
+The 0.3.0 DMG includes the runtime and the optional [D3DMetal evaluation package](d3dmetal.md). Earlier packaging descriptions below are historical.
+
+## Historical audit (2026-12-20)
+
+ Project goal: stop using assets from the Sikarugir repositories and build our
 own runtime ("vamos remover e fazer o nosso").
 
 Why: the only release of [Sikarugir-App/Template](https://github.com/Sikarugir-App/Template/releases/tag/v1.0)
@@ -39,7 +45,7 @@ The repository has no licence file (`license: null` in the GitHub API); the READ
 
 | Asset | Origin | SHA-256 (GitHub digest) | What for | Licence |
 |---|---|---|---|---|
-| `WS12WineSikarugir11.0_2.tar.xz` (current "latest" match of catalog `wine-sikarugir-11`; not pinned) | `https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir11.0_2.tar.xz` | `647492514ed09f5e925f4a1c735ea2349586a3302ccf22ccda6ee86ff9f7d486` | default x86_64 engine (Wine 11 + Sikarugir patches; Steam `pcblist` fix) | Wine: LGPL-2.1-or-later, source in [Sikarugir-App/wine](https://github.com/Sikarugir-App/wine); packaging: no licence stated |
+| `WS12WineSikarugir11.0_2.tar.xz` (current "latest" match of catalog `wine-sikarugir-11`; not pinned) | `https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir11.0_2.tar.xz` | `647492514ed09f5e925f4a1c735ea2349586a3302ccf22ccda6ee86ff9f7d486` | previous default x86_64 engine (Wine 11 + Sikarugir patches; Steam `pcblist` fix) | Wine: LGPL-2.1-or-later, source in [Sikarugir-App/wine](https://github.com/Sikarugir-App/wine); packaging: no licence stated |
 | `WS12WineSikarugir11.0_1.tar.xz` (the lab engine in `~/Applications/lab/rosetta/engine`) | same release | `67e29fb3d74f363af39c69ba11f9b13a79812c5db07cf4748672658e4a200a0e` | lab / integration test | same |
 | `WS12WineCX24.0.7_7.tar.xz` (catalog `winecx-sikarugir-latest`) | same release | `203f9e9fd6c2cc77e6525d798a434ced326145db34a356355e05659d3445fd1c` | alternative engine (CodeWeavers' WineCX source) | Wine/WineCX: LGPL-2.1-or-later; packaging: no licence stated |
 
@@ -101,19 +107,40 @@ Does the engine really need them? `otool -L` / `strings` on the WS12WineSikarugi
 (optional). So libinotify is mandatory, GnuTLS and FreeType are needed in practice (Steam/TLS, text),
 SDL2 for controllers; Vulkan, GStreamer and FFmpeg only for specific games.
 
-**LGPL obligations if Licour ever ships these dylibs** (today it does not: the user builds them):
-keep them as separate dynamic libraries (done; users can replace them), ship the licence texts
-(`licenses/`, done), and give the corresponding source with the binaries — publish
-`licour-runtime-x86_64-<v>-sources.tar` in the same release as the runtime (LGPL-2.1 §6(a)/(c),
-LGPL-3 §4(d)); a link to upstream alone is not enough. FreeType's FTL additionally requires a credit
-in the documentation ("Portions of this software are copyright © The FreeType Project
-(www.freetype.org)"), which THIRD_PARTY_NOTICES.md carries.
+#### Runtime distribution and rebuild
+
+Distribute `licour-runtime-x86_64-1.tar.gz` separately from the app, together with
+`licour-runtime-x86_64-1-sources.tar`, [third-party notices](../THIRD_PARTY_NOTICES.md) and
+`SHA256SUMS` in the same release. Keep the libraries replaceable and include `licenses/`.
+Upstream links alone do not replace the corresponding source. The package contains no Wine engine,
+Steam, games, DXMT or D3DMetal.
+
+Check each downloaded archive against the trusted release's `SHA256SUMS` before extraction.
+`RUNTIME.json` records hashes of upstream **sources**, not the binary package. For installation,
+extract the binary `.tar.gz` and select the folder directly containing `lib/`, `licenses/` and
+`RUNTIME.json` in **Engines → Import Wine Runtime…** or run
+`licour engine import-runtime ./licour-runtime-x86_64-1`. Archives and symlinks are rejected.
+
+To rebuild on Apple Silicon with Command Line Tools, CMake and Rosetta 2, start in a fresh
+directory containing the verified source archive. The builder reads its input cache from `WORK/sources`:
+
+```bash
+mkdir -p work/sources
+tar -xf licour-runtime-x86_64-1-sources.tar -C work/sources
+bash work/sources/build-runtime.sh --work "$PWD/work" --out "$PWD/out"
+```
+
+From a matching repository checkout, run `bash scripts/package-runtime.sh /absolute/path/to/out/licour-runtime-x86_64-1 dist-runtime`
+with a new destination. It checks the build and extracted package and writes checksums for the pair.
+Regenerate and verify `SHA256SUMS` after adding the app DMG and notices.
 
 Phase 2 (not built yet): MoltenVK from the official Khronos release (universal, Apache-2.0) and
 Vulkan-Loader from source (Apache-2.0) for DXVK/Vulkan; the official GStreamer macOS framework
 (LGPL) for `winegstreamer`/`winedmo` (it also provides FFmpeg).
 
-### 2b. D3DMetal: only Apple's Game Porting Toolkit, imported by the user
+### 2b. D3DMetal: manual import (historical)
+
+**0.3.0:** the non-commercial DMG also offers an optional [bundled evaluation layer](d3dmetal.md). The original manual path follows.
 
 The user signs in at developer.apple.com, accepts Apple's licence, downloads the Game Porting Toolkit
 DMG, and runs `licour engine import-d3dmetal <dmg-or-dir>` (or **Engines → Import D3DMetal / GPTK…**;
@@ -144,10 +171,10 @@ while the Template's `v0.80-244` worked. Therefore:
   at the matching commit (LGPL source; "build your own" is what was asked). Each needs a Steam CEF +
   game render check before it becomes the default. **Pending.**
 
-### 2d. Engines
+### 2d. Engines (original evaluation, superseded above)
 
 `Sikarugir-App/Engines` has no use restriction (1.2), so the default engine is **not** changed. If
-Gustavo wants zero Sikarugir assets, the options for the Rosetta path are:
+the project aims to remove Sikarugir assets, the options for the Rosetta path are:
 
 | Option | Licence | Cost | Risk |
 |---|---|---|---|
@@ -157,15 +184,22 @@ Gustavo wants zero Sikarugir assets, the options for the Rosetta path are:
 | Own Wine build (WineHQ 11 or Sikarugir-App/wine source) | LGPL-2.1+ | days: mingw/LLVM cross toolchain, x86_64 build under Rosetta, CI, patches to carry | maintenance burden, but fully ours |
 
 Recommendation: keep the Sikarugir engine for now, pin it by SHA-256, and write to Gcenx; in parallel
-prototype our own Wine build from `Sikarugir-App/wine` (public LGPL source). MetalSharp x86_64 only as an
-experimental opt-in, like the arm64 engine.
+prototype our own Wine build from `Sikarugir-App/wine` (public LGPL source). The MetalSharp-Wine x86_64
+build remains a research alternative only.
+
+Separately, the **arm64** MetalSharp-Wine 16.0 engine is offered again in the catalog
+(`metalsharp-wine-16-arm64`): it is re-opened as an **experimental enabler of the native macOS Steam
+client** (MetalSharp-Wine's Steam bridge) — not for performance. It points at the upstream
+`MetalSharp-Wine-16.0-arm64.zip` (the `.app` bundle), AGPL-3.0, downloaded at runtime and never bundled;
+the previous tarball URL was replaced by the zip in a follow-up errata (the sha256 was re-verified
+against the release `SHA256SUMS`).
 
 ## Implementation
 
 - `scripts/build-runtime.sh` — reproducible build of the runtime (above).
-- `licour engine import-runtime <dir-or-archive>` / `licour engine runtime` — install and show the
-  runtime in `Engines/Layers/frameworks` (validates `RUNTIME.json` and x86_64 `libinotify`, FreeType,
-  GnuTLS, SDL2; a bad runtime never replaces a good one).
+- `licour engine import-runtime <runtime-dir>` / `licour engine runtime` — install and inspect the
+  runtime in `Engines/Layers/frameworks`. The importer checks the manifest, eight x86_64 Mach-O
+  dylib headers and licence files for seven components before replacing an existing installation.
 - Launch environment: engine dirs → **own runtime** → legacy `Engines/Layers/sikarugir-template` copy
   (read only, for users of 0.2.1/0.2.2). Licour no longer reads `~/Library/Application Support/Sikarugir/Template`.
 - Removed: `ensureSikarugirRuntime`, `importSikarugirRuntime`, `installD3DMetal`, the pinned Template

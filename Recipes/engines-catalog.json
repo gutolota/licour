@@ -2,6 +2,19 @@
   "schemaVersion": 1,
   "entries": [
     {
+      "id": "licour-wine-x86_64-cx26",
+      "name": "Licour Wine x86_64",
+      "version": "26.3.0-1",
+      "category": "engine",
+      "kind": "wineCX",
+      "downloadURL": "https://github.com/gutolota/licour/releases/download/wine-cx26.3.0-1/licour-wine-x86_64-cx26.3.0.tar.xz",
+      "sha256": "cc8d32a912524d3ba45d53908e2d354a56b95f2a398ff3c9e498686b17f615c4",
+      "license": "LGPL-2.1-or-later",
+      "authors": "Wine authors, CodeWeavers and Licour contributors; Wine Mono and Gecko contributors (separate component licenses)",
+      "sourceURL": "https://github.com/gutolota/licour/releases/tag/wine-cx26.3.0-1",
+      "notes": "Default for new x86_64 bottles. Built from CrossOver 26.3.0 Wine sources with Licour patches. Includes Wine Mono and Gecko. Downloads DXMT v0.80 separately. Requires the Licour runtime and Rosetta on Apple Silicon. No Vulkan, OpenCL or GStreamer."
+    },
+    {
       "id": "wine-sikarugir-11",
       "name": "Wine 11 (Sikarugir Engine)",
       "version": "latest",
@@ -9,7 +22,7 @@
       "kind": "wineCX",
       "githubRepo": "Sikarugir-App/Engines",
       "assetPattern": "^WS12WineSikarugir11.*\\.tar\\.xz$",
-      "notes": "Recommended for macOS 15.4+ / 26+ / 27+: fixes the net.inet.tcp.pcblist sysctl required by Steam's WebUITransport."
+      "notes": "Alternative for macOS 15.4+ / 26+ / 27+: fixes the net.inet.tcp.pcblist sysctl required by Steam's WebUITransport."
     },
     {
       "id": "winecx-sikarugir-latest",
@@ -37,12 +50,12 @@
       "version": "16.0",
       "category": "engine",
       "kind": "wineUpstream",
-      "downloadURL": "https://github.com/metalsharp/MetalSharp-Wine/releases/download/v16.0/metalsharp-wine-16.0-arm64.tar.xz",
-      "sha256": "6405412933e4043f94dcc1ed92ac1c6cd0674d5d6586edda8fdb640eea912a43",
+      "downloadURL": "https://github.com/metalsharp/MetalSharp-Wine/releases/download/v16.0/MetalSharp-Wine-16.0-arm64.zip",
+      "sha256": "df8a2f93ec853f5a87065ced30041900238e8be8a7bac155476d0621c8bd9dc1",
       "license": "AGPL-3.0",
       "authors": "The MetalSharp project and contributors; bundles Wine (the Wine project authors, LGPL-2.1-or-later), FEX (FEX-Emu contributors, MIT) and Mullion/DXMT (Feifan He for CodeWeavers and Mullion contributors, LGPL-2.1-or-later)",
       "sourceURL": "https://github.com/metalsharp/MetalSharp-Wine/tree/v16.0",
-      "notes": "Native arm64 Wine with FEX for x86-64 code and ARM64EC graphics (DXMT only). MetalSharp-Wine is AGPL-3.0 (by the MetalSharp project; Wine, FEX and Mullion/DXMT keep their own licences). Downloaded at runtime from the upstream v16.0 release, unmodified, never bundled with Licour; source: https://github.com/metalsharp/MetalSharp-Wine/tree/v16.0. Create a NEW bottle with this engine; x86_64 bottles cannot be switched to it."
+      "notes": "Primary arm64 option for new bottles. Runs x86-64 Windows code via FEX with its own ARM64EC DXMT. Downloaded unmodified from the MetalSharp project (AGPL-3.0). Do not switch an existing x86_64 bottle to this engine."
     },
     {
       "id": "dxmt-latest",

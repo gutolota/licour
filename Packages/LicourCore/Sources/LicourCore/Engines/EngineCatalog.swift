@@ -63,7 +63,9 @@ public struct EngineCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         if let authors { lines.append("Authors: \(authors)") }
         lines.append("Licence: \(license)")
         if let sourceURL { lines.append("Source code: \(sourceURL.absoluteString)") }
-        lines.append("Downloaded at runtime from the upstream release, unmodified, not bundled with Licour. "
+        lines.append(id == InstalledEngine.licourWineID
+                     ? "Patched Wine build. DXMT v0.80 is downloaded separately from 3Shain/dxmt. See THIRD_PARTY_NOTICES.md."
+                     : "Downloaded at runtime from the upstream release, unmodified, not bundled with Licour. "
                      + "See THIRD_PARTY_NOTICES.md for every component it contains.")
         return lines.joined(separator: "\n")
     }
@@ -82,6 +84,7 @@ public struct EngineCatalog: Codable, Sendable, Equatable {
 
 /// Errors thrown when loading or resolving entries from the engine catalog.
 public enum EngineCatalogError: Error, LocalizedError, Sendable {
+    case missingChecksum
     case catalogNotFound(URL)
     case noDownloadSource(entryID: String)
     case githubAPIError(statusCode: Int, repo: String)
@@ -89,6 +92,7 @@ public enum EngineCatalogError: Error, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
+        case .missingChecksum: return "Licour Wine requires a SHA-256 checksum."
         case .catalogNotFound(let url):
             return "Engine catalog not found at \(url.path)."
         case .noDownloadSource(let id):

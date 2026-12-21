@@ -34,7 +34,7 @@ struct EnginesView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Engines & Graphics Layers")
                 .font(.title2.bold())
-            Text("A 100% open-source stack with WineCX + DXMT/DXVK by default, plus optional detection and local import of D3DMetal/GPTK.")
+            Text("Use Licour Wine with DXMT, or enable Apple D3DMetal for DirectX 12 game evaluation.")
                 .foregroundStyle(.secondary)
         }
     }
@@ -186,6 +186,12 @@ struct EnginesView: View {
                         }
                         .buttonStyle(.bordered)
                     } else {
+                        if appState.bundledD3DMetal != nil {
+                            Button("Enable D3DMetal…") {
+                                Task { await appState.offerBundledD3DMetal() }
+                            }
+                            .disabled(appState.isBusy || appState.isProvisioningSteam)
+                        }
                         Button("Get GPTK from Apple…") {
                             appState.openGamePortingToolkitDownload()
                         }
@@ -216,6 +222,9 @@ struct EnginesView: View {
                     .buttonStyle(.bordered)
                     .disabled(appState.isBusy)
                 }
+                Text("Extract the archive first. Select the folder containing RUNTIME.json.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
                 Divider()
 

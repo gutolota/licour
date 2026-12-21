@@ -1,23 +1,27 @@
 # Third-party notices
 
-Licour is released under the [MIT License](LICENSE). It **does not include or redistribute any of the
-software below**. Each component is downloaded at runtime by the user from its upstream release (or
-imported from a local copy), unmodified, and stays under its own licence. Licour only starts it as a
-separate program.
+Licour's own code is released under the [MIT License](LICENSE). The 0.3.0 DMG includes the x86_64 host libraries with their licences and corresponding sources in `Contents/Resources/Runtime/`. Apple's optional D3DMetal evaluation components are distributed separately within `Contents/Resources/D3DMetal/` under Apple's own agreement. Wine engines, DXMT, Steam and games are not part of the DMG.
 
 Licence facts were checked on 2026-12-20 against the upstream `LICENSE`/`COPYING` files, the GitHub
 licence API and, for the arm64 engine, the licence files inside the v16.0 release. Where a licence could
 not be confirmed, this file says **licence to be confirmed** instead of guessing.
 
-## Experimental arm64 engine: MetalSharp-Wine 16.0
+## Licour Wine x86_64 26.3.0-1
 
-Catalog id `metalsharp-wine-16-arm64`. Licour downloads
-`https://github.com/metalsharp/MetalSharp-Wine/releases/download/v16.0/metalsharp-wine-16.0-arm64.tar.xz`
-and refuses it unless its SHA-256 is
-`6405412933e4043f94dcc1ed92ac1c6cd0674d5d6586edda8fdb640eea912a43` (the value in the release's
-`SHA256SUMS`). It is used only for new bottles that opt in to it, with DXMT (Mullion) graphics.
+[Separate engine release and corresponding sources](https://github.com/gutolota/licour/releases/tag/wine-cx26.3.0-1):
+Wine authors and CodeWeavers, Wine subtree from CrossOver 26.3.0 with three Licour patches
+(LGPL-2.1-or-later). See the build kit for patches, scripts, Wine AUTHORS and licence texts.
+The unmodified shared Wine Mono 10.4.1 and Wine Gecko 2.47.4 addons retain their component
+licences (MIT, LGPL, MPL and others; see `share/licour-source/licenses` and the two source archives).
+DXMT v0.80 builtin is a separate [upstream download](https://github.com/3Shain/dxmt/releases/tag/v0.80),
+not part of the engine archive. No commercial CrossOver application, Steam client or games included.
 
-**How Licour uses it:** downloaded at runtime from the upstream release, unmodified, not bundled.
+## arm64 engine: MetalSharp-Wine 16.0 (FEX)
+
+MetalSharp-Wine 16.0 is the catalog's opt-in arm64 engine for new bottles. It is downloaded at
+runtime from the upstream v16.0 release (the `.app` bundle inside `MetalSharp-Wine-16.0-arm64.zip`,
+SHA-256 `df8a2f93ec853f5a87065ced30041900238e8be8a7bac155476d0621c8bd9dc1`), AGPL-3.0, unmodified, and
+never bundled with Licour. These credits document every component it contains.
 
 | Component | Authors / maintainers | Licence | Source |
 |---|---|---|---|
@@ -43,8 +47,8 @@ The full list, with every licence text, is in the downloaded engine (`share/lice
 `share/doc/metalsharp/LICENSES.md`, `share/doc/metalsharp/PROVENANCE.md`) and in
 [docs/LICENSES.md at v16.0](https://github.com/metalsharp/MetalSharp-Wine/blob/v16.0/docs/LICENSES.md).
 
-**AGPL-3.0.** Licour does not modify, link against or redistribute MetalSharp-Wine; it downloads the
-unmodified upstream release and runs it as a separate program. The corresponding source for exactly this
+**AGPL-3.0.** Licour runs an existing MetalSharp-Wine installation as a separate program.
+The corresponding source for this
 release is the [`v16.0` tag](https://github.com/metalsharp/MetalSharp-Wine/tree/v16.0) (commit
 `d7ab99021954bc5ba182f3b1f366b06aa4139c8f`). Licour itself stays MIT.
 
@@ -55,14 +59,31 @@ Licour does not use the D3DMetal, VKD3D-Proton or DXVK lanes of this engine: arm
 | Component | Authors / maintainers | Licence | Source | How Licour uses it |
 |---|---|---|---|---|
 | Wine | The Wine project authors (Copyright (c) 1993-2026, see `AUTHORS`) | LGPL-2.1-or-later | [gitlab.winehq.org/wine/wine](https://gitlab.winehq.org/wine/wine) | inside the engines below |
-| Wine 11 / WineCX engine builds | Sikarugir-App (Gcenx and contributors); WineCX is CodeWeavers' Wine | Wine: LGPL-2.1-or-later ([Sikarugir-App/wine](https://github.com/Sikarugir-App/wine) `LICENSE`); packaging: licence to be confirmed | [Sikarugir-App/Engines](https://github.com/Sikarugir-App/Engines) | downloaded at runtime from the upstream release (pinned SHA-256), unmodified, not bundled; Licour patches one string in its copy of `kernelbase.dll` (Steam `--in-process-gpu`) |
+| Wine 11 / WineCX engine builds | Sikarugir-App (Gcenx and contributors); WineCX is CodeWeavers' Wine | Wine: LGPL-2.1-or-later ([Sikarugir-App/wine](https://github.com/Sikarugir-App/wine) `LICENSE`); packaging: licence to be confirmed | [Sikarugir-App/Engines](https://github.com/Sikarugir-App/Engines) | downloaded from upstream, not bundled; Licour patches one string in its local copy of `kernelbase.dll` (Steam `--in-process-gpu`) |
 | WineHQ macOS builds | Gcenx | Wine: LGPL-2.1-or-later; packaging: licence to be confirmed | [Gcenx/macOS_Wine_builds](https://github.com/Gcenx/macOS_Wine_builds) | optional catalog download, unmodified, not bundled |
-| Licour runtime (x86_64): libinotify-kqueue 20240724, FreeType 2.14.3, GMP 6.3.0, Nettle 3.10.2, libtasn1 4.21.0, GnuTLS 3.8.14, SDL2 2.32.10 | Dmitry Matveev, Vladimir Kondratyev (libinotify); The FreeType Project; the GMP, Nettle, libtasn1 and GnuTLS authors; Sam Lantinga and SDL contributors | MIT; FTL OR GPL-2.0-or-later; LGPL-3.0-or-later OR GPL-2.0-or-later (GMP, Nettle); LGPL-2.1-or-later (libtasn1, GnuTLS); Zlib | official source tarballs pinned by SHA-256 in [`scripts/build-runtime.sh`](scripts/build-runtime.sh) | built by the user with `scripts/build-runtime.sh` and imported with `licour engine import-runtime`; not bundled. Licence texts go into the runtime's `licenses/`; the script also writes a sources tarball (corresponding source). Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved. Licour no longer downloads or copies anything from the Sikarugir Template; a copy left by Licour 0.2.1/0.2.2 is still read. |
 | DXMT | Feifan He for CodeWeavers (Copyright (c) 2023-2026) and contributors | LGPL-2.1-or-later | [3Shain/dxmt](https://github.com/3Shain/dxmt); Sikarugir's build: [Sikarugir-App/dxmt](https://github.com/Sikarugir-App/dxmt) | downloaded at runtime from the official 3Shain/dxmt release (catalog); a Template DXMT copied by Licour 0.2.x is still read, unmodified, injected per launch; not bundled |
 | DXVK | DXVK contributors | zlib | [doitsujin/dxvk](https://github.com/doitsujin/dxvk) | optional, user-supplied; not bundled |
-| D3DMetal (Game Porting Toolkit) | Apple Inc. | Apple licence; non-commercial redistribution only | closed source; [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/) | never downloaded by Licour: the user downloads Apple's GPTK after accepting Apple's licence and imports it (`licour engine import-d3dmetal <dmg-or-dir>`); not bundled |
+| D3DMetal (Game Porting Toolkit) | Apple Inc. | Apple licence; non-commercial redistribution only | closed source; [developer.apple.com/games/game-porting-toolkit](https://developer.apple.com/games/game-porting-toolkit/) | [Optional bundled 4.0 beta 4 evaluation layer](docs/d3dmetal.md), or manual import. Apple software, not MIT. Only for game development, testing or evaluation on Apple hardware; see `D3DMetal/License.rtf` and `Acknowledgements.rtf` |
 
-Details and the replacement plan: [docs/runtime-sources.md](docs/runtime-sources.md).
+## Separate runtime: licour-runtime-x86_64-1
+
+| Component | Authors / maintainers | Licence |
+|---|---|---|
+| libinotify-kqueue 20240724 | Dmitry Matveev, Vladimir Kondratyev and contributors | MIT |
+| FreeType 2.14.3 | The FreeType Project | FTL OR GPL-2.0-or-later |
+| GMP 6.3.0 | GNU MP authors | LGPL-3.0-or-later OR GPL-2.0-or-later |
+| Nettle 3.10.2 (including Hogweed) | GNU Nettle authors | LGPL-3.0-or-later OR GPL-2.0-or-later |
+| libtasn1 4.21.0 | GNU libtasn1 authors | LGPL-2.1-or-later |
+| GnuTLS 3.8.14 | GnuTLS authors | LGPL-2.1-or-later |
+| SDL2 2.32.10 | Sam Lantinga and SDL contributors | Zlib |
+
+Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved.
+
+`licour-runtime-x86_64-1.tar.gz` contains replaceable dynamic libraries, licence texts in `licenses/`
+and `RUNTIME.json` with upstream URLs, versions and source hashes. Licour builds unpatched sources,
+rewrites Mach-O install names for relocation and signs the libraries ad hoc. Import only the extracted
+folder with `licour engine import-runtime`. The matching `licour-runtime-x86_64-1-sources.tar` contains
+the source archives and build script. See [sources and rebuild instructions](docs/runtime-sources.md#runtime-distribution-and-rebuild).
 
 ## Trademarks
 

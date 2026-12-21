@@ -152,7 +152,7 @@ struct ContentView: View {
                         Text("Licour")
                             .font(.headline)
                             .lineLimit(1)
-                        Text("WineCX • DXMT")
+                        Text("Windows apps & games")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

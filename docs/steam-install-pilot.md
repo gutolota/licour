@@ -17,6 +17,12 @@ Decision scope: consumer-owned Windows games on Apple Silicon. No client downloa
 - **Windows client: GO-LAB** only for a user-controlled installation via the official Windows Steam UI in an isolated lab bottle. Do not send an install URI or implement automatic download yet. No claim of official Wine support.
 - Product candidate: Licour opens the isolated Windows client on explicit request; user selects Install there; Licour reads local manifests and checks the expected Windows executable before reporting installation. Steam owns downloads and updates. This fallback requires Windows Steam; it does not implement native macOS Steam Play.
 
+## R.E.P.O. — read-only controls, not a fresh install
+
+Compiled the repository's `SteamLibraryScanner` against the existing `arm64-steam` and `rosetta-steam` lab bottles. Each yielded exactly one match for AppID 3241660, state 4, build 26893562 (build read separately from ACF), 2234876521 bytes reported, internal C: library only. Both `REPO.exe` files were readable PE32+ x86-64 with identical SHA-256. No client or game launched.
+
+Negative control: a disposable bottle with only a synthetic AppState (same ID, name, installDir, state and size), no executable, still yielded one scanner result. Treat results as inventory, never proof of launch readiness. Check the recipe executable within the selected library separately. Neither control proves acquisition, updates or runtime compatibility.
+
 ## Next gate
 
 Obtain a user-selected licensed Windows title, storage budget and consent for an isolated test window. Check that no production library is mapped, preserve the active native session, stop on potential session conflict. Have the user handle authentication and confirmation directly. Record only provider, title AppID, build, platform, complete manifest state, expected PE presence, repeated install behavior and coexistence result. A single unchanged build cannot prove incremental updates. Launch, DRM, multiplayer and cloud saves are separate gates.

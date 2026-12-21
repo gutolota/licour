@@ -1,6 +1,25 @@
 import SwiftUI
 import LicourCore
 
+private struct GamePlayButton: View {
+    @Bindable var appState: LicourAppState
+    let game: InstalledGame
+
+    var body: some View {
+        let target = GameBottleChoice.resolve(game, preferred: appState.preferredBottle(for: game), in: appState.installedGames)
+        VStack(alignment: .trailing, spacing: 4) {
+            Button("Play") { appState.launchInstalledGame(game) }
+                .disabled(target.map { appState.gameLaunchGate.contains($0.bottleID) } ?? true)
+                .buttonStyle(.borderedProminent)
+            if let target, target.bottleID != game.bottleID {
+                Text("Via \(target.bottleName)").font(.caption).lineLimit(1)
+            } else if target == nil {
+                Text("Check installation").font(.caption)
+            }
+        }
+    }
+}
+
 struct LibraryView: View {
     @Bindable var appState: LicourAppState
     private var artworkService: State<GameArtworkService>
@@ -17,8 +36,15 @@ struct LibraryView: View {
                 quickToolsBar
                 steamSection
                 installedGamesSection
-                gameRecipesSection
-                bottleRecipesSection
+                DisclosureGroup("Profiles & Recipes") {
+                    gameRecipesSection
+                    bottleRecipesSection
+                }
+                DisclosureGroup("Advanced") {
+                    if appState.gameStorageMode == .isolated {
+                        preparationSection
+                    }
+                }
             }
             .padding(24)
         }
@@ -48,18 +74,45 @@ struct LibraryView: View {
         }
     }
 
-    private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Games & Recipes Library")
-                .font(.title2.bold())
-            Text("Games detected through Steam (libraryfolders.vdf / appmanifest_*.acf) automatically get the optimal WineCX + DXMT profile and Steam Overlay isolation.")
-                .foregroundStyle(.secondary)
-            if let path = appState.recipesDirectoryPath {
-                Text("Recipes loaded from: \(path.forDisplay)")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+    private var preparationSection: some View {
+        DisclosureGroup("Use a game in another bottle") {
+            VStack(alignment: .leading, spacing: 10) {
+                Group {
+                    Picker("Installed game", selection: $appState.preparationGameID) {
+                        Text("Select a game").tag(nil as String?)
+                        ForEach(appState.preparationSources) { game in
+                            Text("\(game.manifest.name) — \(game.bottleName)").tag(Optional(game.id))
+                        }
+                    }
+                    .onChange(of: appState.preparationGameID) { _, _ in
+                        appState.preparationTarget = nil
+                        appState.preparationStatus = nil
+                    }
+                    Picker("Destination", selection: $appState.preparationTarget) {
+                        Text("Select a different Steam bottle").tag(nil as UUID?)
+                        ForEach(appState.preparationTargets) { bottle in
+                            Text(bottle.name).tag(Optional(bottle.id))
+                        }
+                    }
+                    .onChange(of: appState.preparationTarget) { _, _ in appState.preparationStatus = nil }
+                }
+                .disabled(appState.preparationTask != nil)
+                Text("Experimental. Quit Steam and games in both bottles. Use only clean installations without mods or personal files. Requires the same APFS volume; otherwise install the game normally in Steam. Steam may download additional files.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let task = appState.preparationTask {
+                    Button("Stop Preparing") { task.cancel() }
+                } else {
+                    Button("Prepare Files") { appState.startPreparation() }
+                        .disabled(appState.isBusy || appState.isProvisioningSteam || !appState.preparationTargets.contains { $0.id == appState.preparationTarget })
+                }
+                if let status = appState.preparationStatus { Text(status).textSelection(.enabled) }
             }
+            .padding(.top, 8)
         }
+    }
+
+    private var headerSection: some View {
+        Text("Library").font(.title2.bold())
     }
 
     private var quickToolsBar: some View {
@@ -97,9 +150,13 @@ struct LibraryView: View {
     }
 
     private var steamBackendExplanation: String {
-        appState.d3dmetalPath != nil
-            ? String(localized: "New Steam bottles use D3DMetal (DirectX 12) if the DirectX 12 test passes; otherwise DXMT.")
-            : String(localized: "For DirectX 12, import D3DMetal from Apple's Game Porting Toolkit in the Engines tab. Without it, Steam uses DXMT.")
+        if appState.d3dmetalPath != nil {
+            return String(localized: "New x86_64 Steam bottles use D3DMetal if the DirectX 12 test passes. Otherwise they use DXMT.")
+        }
+        if appState.bundledD3DMetal != nil {
+            return String(localized: "For DirectX 12 game evaluation, enable D3DMetal during Licour Wine x86_64 setup or in Engines. Otherwise Steam uses DXMT.")
+        }
+        return String(localized: "For DirectX 12 game evaluation, import a compatible Apple Game Porting Toolkit in Engines. Otherwise Steam uses DXMT.")
     }
 
     @ViewBuilder
@@ -110,6 +167,7 @@ struct LibraryView: View {
         if !steamBottles.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Steam").font(.headline)
+                gameStorageSection
                 ForEach(steamBottles, id: \.id) { bottle in
                     GroupBox {
                         HStack(spacing: 14) {
@@ -127,6 +185,28 @@ struct LibraryView: View {
                         .padding(6)
                     }
                 }
+            }
+        }
+    }
+
+    private var gameStorageSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Game storage", selection: $appState.gameStorageMode) {
+                Text("Shared library").tag(GameStorageMode.shared)
+                Text("Isolated (APFS)").tag(GameStorageMode.isolated)
+            }
+            .pickerStyle(.segmented)
+            Text(appState.gameStorageMode == .shared
+                 ? "Games install once and appear in every Steam bottle. Choose the Licour Shared folder in Steam's install dialog. Mods and files are shared."
+                 : "Each bottle keeps its own copy. Use \"Use a game in another bottle\" to clone files without downloading again.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("Changing this never moves or deletes games. Games already installed stay where they are.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !appState.gameStoragePending.isEmpty {
+                ForEach(appState.gameStoragePending.sorted(by: { $0.value < $1.value }), id: \.key) { _, message in
+                    Text(message).font(.caption).foregroundStyle(.orange)
+                }
+                Button("Apply Again") { appState.applyGameStorageToSteamBottles() }
             }
         }
     }
@@ -217,6 +297,7 @@ struct LibraryView: View {
                                     appState.launchInstalledGame(game, mode: .directExecutablePreferred)
                                 }
                                 .disabled(appState.gameLaunchGate.contains(game.bottleID))
+                                GameBottleMenu(appState: appState, game: game)
                                 Divider()
                                 Button("Show Game Folder in Finder") {
                                     appState.revealInFinder(game.manifest.installDirectoryURL)
@@ -246,11 +327,7 @@ struct LibraryView: View {
                             .menuStyle(.borderlessButton)
                             .fixedSize()
 
-                            Button("Play") {
-                                appState.launchInstalledGame(game)
-                            }
-                            .disabled(appState.gameLaunchGate.contains(game.bottleID))
-                            .buttonStyle(.borderedProminent)
+                            GamePlayButton(appState: appState, game: game)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }

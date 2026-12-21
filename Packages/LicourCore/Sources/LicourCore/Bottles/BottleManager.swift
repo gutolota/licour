@@ -2,6 +2,7 @@ import Foundation
 
 /// Errors thrown by `BottleManager`.
 public enum BottleManagerError: Error, LocalizedError, Sendable {
+    case invalidSteamPrefix(URL)
     case invalidBottleName(String)
     case duplicateBottleName(String)
     case bottleNotFound(String)
@@ -12,6 +13,8 @@ public enum BottleManagerError: Error, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
+        case .invalidSteamPrefix(let url):
+            return "Select a Wine prefix with Windows Steam installed on drive C: \(url.path)"
         case .invalidBottleName(let name):
             return "Invalid bottle name: '\(name)'."
         case .duplicateBottleName(let name):
@@ -30,12 +33,24 @@ public enum BottleManagerError: Error, LocalizedError, Sendable {
     }
 }
 
+extension Bottle {
+    /// Wine installs architecture-specific system files on first initialization.
+    func validateEngineArchitecture(_ architecture: EngineArchitecture, storedArchitecture: EngineArchitecture? = nil) throws {
+        let current = storedArchitecture ?? configuration.effectiveEngineArchitecture
+        if current != architecture, FileManager.default.fileExists(atPath: driveCURL.appendingPathComponent("windows").path) {
+            throw BottleManagerError.architectureMismatch(bottle: current, engine: architecture)
+        }
+    }
+}
+
 /// Lightweight entry persisted in `bottles.json` so external-disk bottles remain tracked when unmounted.
 public struct BottleIndexEntry: Codable, Sendable, Equatable, Identifiable {
     public let id: UUID
     public var name: String
     public var path: URL
     public var isExternalLocation: Bool
+    /// Non-nil only for borrowed prefixes. Their metadata lives exclusively in this index.
+    fileprivate var importedBottle: Bottle?
 
     public init(id: UUID, name: String, path: URL, isExternalLocation: Bool) {
         self.id = id
@@ -98,6 +113,10 @@ public actor BottleManager {
         var statuses: [BottleStatus] = []
 
         for entry in entries {
+            if let imported = entry.importedBottle {
+                statuses.append(BottleStatus(bottle: imported, isAccessibleOnDisk: fm.fileExists(atPath: entry.path.path)))
+                continue
+            }
             let metadataURL = entry.path.appendingPathComponent(Self.metadataFilename, isDirectory: false)
             if fm.fileExists(atPath: entry.path.path), fm.fileExists(atPath: metadataURL.path),
                let loaded = try? decodeBottle(at: metadataURL) {
@@ -136,6 +155,68 @@ public actor BottleManager {
 
     // MARK: - Mutations
 
+    /// Register an existing Windows Steam prefix without invoking Wine or writing into it.
+    public func importSteamBottle(at url: URL, name: String, engine: InstalledEngine) throws -> Bottle {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw BottleManagerError.invalidBottleName(name) }
+        var index = try loadIndex()
+        guard !index.contains(where: { $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame }) else {
+            throw BottleManagerError.duplicateBottleName(trimmed)
+        }
+        guard let installed = try EngineManager.readEngines(paths: paths).first(where: { $0.id == engine.id }),
+              installed.rootURL == engine.rootURL, installed.wineBinaryURL == engine.wineBinaryURL,
+              installed.effectiveArchitecture == engine.effectiveArchitecture else {
+            throw EngineManagerError.engineNotFound(engine.id)
+        }
+        guard FileManager.default.isExecutableFile(atPath: installed.wineBinaryURL.path),
+              try installed.wineBinaryURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == false else {
+            throw EngineManagerError.wineBinaryNotFound(installed.wineBinaryURL)
+        }
+        guard try !StoragePath.overlaps(url, paths.baseDirectory),
+              try !StoragePath.overlaps(url, installed.rootURL) else { throw CleanupError.unsafePath(url) }
+        for entry in index where try StoragePath.overlaps(url, entry.path) {
+            throw BottleManagerError.directoryAlreadyContainsBottle(entry.path)
+        }
+        let config = BottleConfiguration(engineID: engine.id, steamOptions: SteamBottleOptions(),
+                                         retinaMode: true, retinaDPICompensation: true,
+                                         engineArchitecture: engine.effectiveArchitecture)
+        let bottle = Bottle(name: trimmed, path: url, isExternalLocation: true, recipeID: "steam", configuration: config)
+        try Self.validateSteamPrefix(bottle)
+        var entry = BottleIndexEntry(id: bottle.id, name: trimmed, path: url, isExternalLocation: true)
+        entry.importedBottle = bottle
+        index.append(entry)
+        try saveIndex(index)
+        return bottle
+    }
+
+    private static func validateSteamPrefix(_ bottle: Bottle) throws {
+        let root = bottle.path
+        let fm = FileManager.default
+        let devices = root.appendingPathComponent("dosdevices")
+        let steam = bottle.defaultSteamDirectoryURL
+        guard try CleanupService.isSafeDirectory(steam), try CleanupService.isSafeDirectory(devices),
+              let mapping = try? fm.destinationOfSymbolicLink(atPath: devices.appendingPathComponent("c:").path),
+              mapping == "../drive_c" || mapping == bottle.driveCURL.path else {
+            throw BottleManagerError.invalidSteamPrefix(root)
+        }
+        for file in [root.appendingPathComponent("system.reg"), root.appendingPathComponent("user.reg"),
+                     steam.appendingPathComponent("steam.exe")] {
+            guard let attrs = try? fm.attributesOfItem(atPath: file.path),
+                  attrs[.type] as? FileAttributeType == .typeRegular,
+                  fm.isReadableFile(atPath: file.path) else { throw BottleManagerError.invalidSteamPrefix(root) }
+        }
+        var info = stat()
+        guard lstat(root.appendingPathComponent(metadataFilename).path, &info) != 0, errno == ENOENT else {
+            throw BottleManagerError.directoryAlreadyContainsBottle(root)
+        }
+    }
+
+    private func protectImports(_ target: URL, in index: [BottleIndexEntry]) throws {
+        for entry in index where entry.importedBottle != nil {
+            if try StoragePath.overlaps(target, entry.path) { throw CleanupError.unsafePath(target) }
+        }
+    }
+
     public func createBottle(
         name: String,
         customDirectory: URL? = nil,
@@ -170,6 +251,7 @@ public actor BottleManager {
             targetURL = candidate.standardizedFileURL
         }
 
+        try protectImports(targetURL, in: index)
         let metadataURL = targetURL.appendingPathComponent(Self.metadataFilename, isDirectory: false)
         if fm.fileExists(atPath: metadataURL.path) {
             throw BottleManagerError.directoryAlreadyContainsBottle(targetURL)
@@ -223,6 +305,13 @@ public actor BottleManager {
         guard let idx = index.firstIndex(where: { $0.id == bottle.id }) else {
             throw BottleManagerError.bottleNotFound(bottle.id.uuidString)
         }
+        if index[idx].importedBottle != nil {
+            guard bottle.path == index[idx].path, bottle.isExternalLocation else {
+                throw CleanupError.unsafePath(bottle.path)
+            }
+        } else {
+            try protectImports(bottle.path, in: index)
+        }
         if index[idx].path.path != bottle.path.path {
             try validateBottleLocation(bottle.path)
         }
@@ -231,17 +320,17 @@ public actor BottleManager {
         updated.updatedAt = Date()
 
         let metadataURL = updated.path.appendingPathComponent(Self.metadataFilename, isDirectory: false)
-        let stored = try? decodeBottle(at: metadataURL)
+        let stored = index[idx].importedBottle ?? (try? decodeBottle(at: metadataURL))
         if let newEngineID = bottle.configuration.engineID, newEngineID != stored?.configuration.engineID,
            let newArchitecture = installedEngineArchitecture(id: newEngineID) {
-            let current = (stored ?? bottle).configuration.effectiveEngineArchitecture
-            let initialized = fm.fileExists(atPath: bottle.driveCURL.appendingPathComponent("windows").path)
-            if initialized, current != newArchitecture {
-                throw BottleManagerError.architectureMismatch(bottle: current, engine: newArchitecture)
-            }
+            try bottle.validateEngineArchitecture(newArchitecture, storedArchitecture: stored?.configuration.effectiveEngineArchitecture)
             updated.configuration.engineArchitecture = newArchitecture
         }
-        try encodeBottle(updated, to: metadataURL)
+        if index[idx].importedBottle != nil {
+            index[idx].importedBottle = updated
+        } else {
+            try encodeBottle(updated, to: metadataURL)
+        }
 
         index[idx].name = updated.name
         index[idx].path = updated.path
@@ -267,7 +356,7 @@ public actor BottleManager {
 
         let entry = index[idx]
         if let trashExpectedPath {
-            guard entry.path.path == trashExpectedPath.path, entry.path.path != "/",
+            guard entry.importedBottle == nil, entry.path.path == trashExpectedPath.path, entry.path.path != "/",
                   try CleanupService.isSafeDirectory(entry.path),
                   try !StoragePath.contains(entry.path, paths.baseDirectory),
                   try !StoragePath.contains(entry.path, FileManager.default.homeDirectoryForCurrentUser) else {

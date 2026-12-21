@@ -148,6 +148,114 @@ struct WineProcessSupervisorTests {
     }
 
     @Test
+    func disableSyncWinsOverLaunchEnvironmentAndDoesNotPersist() async throws {
+        let fx = try Fixture()
+        defer { fx.cleanup() }
+        let supervisor = WineProcessSupervisor(paths: fx.paths)
+        let bottle = try fx.bottle(BottleConfiguration(syncMode: .msync))
+        let base = LaunchRequest(bottle: bottle, engine: fx.engine(nil), executable: "x", useRosetta: false,
+                                 extraEnvironment: ["WINEESYNC": "1", "KEEP": "yes"])
+        let before = supervisor.buildEnvironment(for: base, inheriting: [:])
+        #expect(before["WINEMSYNC"] == "1" && before["WINEESYNC"] == "1")
+        #expect(base.applying(.ask) == nil)
+        let retry = try #require(base.applying(.disableSync))
+        let env = supervisor.buildEnvironment(for: retry, inheriting: ["WINEMSYNC": "1"])
+        #expect(env["WINEMSYNC"] == nil && env["WINEESYNC"] == nil)
+        #expect(env["KEEP"] == "yes")
+        #expect(retry.bottle == bottle)
+        try "#!/bin/sh\nexit 7\n".write(to: fx.wine, atomically: false, encoding: .utf8)
+        let result = try await supervisor.launchAndWait(retry, timeoutSeconds: 5)
+        let snapshot = await supervisor.observe(LaunchObservation(process: result.processInfo))
+        #expect(snapshot.status == .failed(.unknown))
+        #expect(supervisor.buildEnvironment(for: base, inheriting: [:]) == before)
+    }
+
+    @Test
+    func dxmtRetryChecksLayerAgainAtLaunch() async throws {
+        let fx = try Fixture()
+        defer { fx.cleanup() }
+        let supervisor = WineProcessSupervisor(paths: fx.paths)
+        var engine = fx.engine(nil)
+        engine.dxmtVersion = "fixture"
+        let bottle = try fx.bottle(BottleConfiguration(graphicsBackend: .d3dmetal))
+        let base = LaunchRequest(bottle: bottle, engine: engine, executable: "x", useRosetta: false,
+                                 extraEnvironment: ["WINEDLLPATH_DXMT": "stale", "WINEDLLPATH_PREPEND": "old"])
+        #expect(supervisor.dxmtAvailability(for: base) == .missing)
+        let layer = fx.paths.layersDirectory.appendingPathComponent("dxmt/fixture/wine")
+        let dll = layer.appendingPathComponent("x86_64-windows/d3d11.dll")
+        try FileManager.default.createDirectory(at: dll.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: dll)
+        #expect(supervisor.dxmtAvailability(for: base) == .available)
+        let retry = try #require(base.applying(.tryDXMT))
+        let env = supervisor.buildEnvironment(for: retry, inheriting: ["WINEDLLPATH_D3DMETAL": "old"])
+        #expect(env["WINEDLLPATH_DXMT"] == layer.path)
+        #expect(env["WINEDLLPATH_PREPEND"] == nil && env["WINEDLLPATH_D3DMETAL"] == nil)
+        #expect(retry.bottle == bottle)
+        #expect(supervisor.dxmtAvailability(for: retry) == .active)
+        let arm = LaunchRequest(bottle: bottle, engine: fx.engine(.arm64), executable: "x")
+        #expect(supervisor.dxmtAvailability(for: arm) == .incompatible)
+        try FileManager.default.removeItem(at: dll)
+        do {
+            _ = try await supervisor.launch(retry)
+            Issue.record("Missing DXMT must not silently fall back")
+        } catch WineProcessSupervisorError.dxmtUnavailable { }
+        #expect(supervisor.buildEnvironment(for: base, inheriting: [:])["WINEDLLPATH_PREPEND"] == "old")
+    }
+
+    @Test
+    func cliLaunchHonorsCompatibleOverridesOnly() async throws {
+        let fx = try Fixture()
+        defer { fx.cleanup() }
+        let engines = EngineManager(paths: fx.paths)
+        let pinned = try await engines.importEngine(from: fx.engineRoot, name: "Pinned", version: "1")
+        let bottle = try await BottleManager(paths: fx.paths).createBottle(name: "CLI", engineID: pinned.id)
+        try FileManager.default.createDirectory(at: bottle.driveCURL.appending(path: "windows"), withIntermediateDirectories: true)
+        try Data("#!/bin/sh\nexit 42\n".utf8).write(to: fx.wine)
+        let alternate = try await engines.importEngine(from: fx.engineRoot, name: "Alternate", version: "1")
+        try Data(EngineArchitectureTests.arm64Header).write(to: fx.wine.deletingLastPathComponent().appending(path: "wine-launcher"))
+        let arm = try await engines.importEngine(from: fx.engineRoot, name: "ARM", version: "1")
+        try #require(arm.effectiveArchitecture == .arm64)
+
+        final class TestBundleMarker {}
+        let cli = Bundle(for: TestBundleMarker.self).bundleURL.deletingLastPathComponent().appending(path: "licour")
+        func launch(_ id: String) throws -> ProcessRunner.Result {
+            try ProcessRunner.run(cli.path, ["launch", bottle.name, "demo.exe", "--engine", id, "--no-rosetta"],
+                                  environment: ["LICOUR_HOME": fx.paths.baseDirectory.path])
+        }
+        let rejected = try launch(arm.id)
+        #expect(rejected.status == 1)
+        #expect(rejected.stderrText.contains("cannot switch"))
+        #expect(try launch(alternate.id).status == 42)
+        let missing = try launch("missing-id")
+        #expect(missing.status == 1 && missing.stderrText.contains("missing-id"))
+        let create = try ProcessRunner.run(cli.path, ["bottle", "create", "Other", "--engine", "missing-id"],
+                                           environment: ["LICOUR_HOME": fx.paths.baseDirectory.path])
+        #expect(create.status == 1 && create.stderrText.contains("missing-id"))
+    }
+
+    @Test
+    func initializedPrefixRejectsCrossArchitectureOverridesBeforeLaunch() async throws {
+        let fx = try Fixture()
+        defer { fx.cleanup() }
+        let supervisor = WineProcessSupervisor(paths: fx.paths)
+        for arch in [EngineArchitecture.x86_64, .arm64] {
+            let bottle = try fx.bottle(BottleConfiguration(engineID: "pinned", engineArchitecture: arch == .arm64 ? arch : nil))
+            try FileManager.default.createDirectory(at: bottle.driveCURL.appending(path: "windows"), withIntermediateDirectories: true)
+            let other: EngineArchitecture = arch == .arm64 ? .x86_64 : .arm64
+            do {
+                _ = try await supervisor.launchAndWait(LaunchRequest(bottle: bottle, engine: fx.engine(other), executable: "bad.exe"), timeoutSeconds: 5)
+                Issue.record("Launched a mismatched engine")
+            } catch BottleManagerError.architectureMismatch(let expected, let actual) {
+                #expect(expected == arch && actual == other)
+            }
+            #expect(await supervisor.recentLogs(forBottle: bottle.id).isEmpty)
+            let valid = LaunchRequest(bottle: bottle, engine: fx.engine(arch), executable: "ok.exe")
+            let result = try await supervisor.launchAndWait(valid, timeoutSeconds: 5)
+            #expect(result.exitCode == 0)
+        }
+    }
+
+    @Test
     func arm64EngineRejectsNonDXMTBackends() async throws {
         let fx = try Fixture()
         defer { fx.cleanup() }

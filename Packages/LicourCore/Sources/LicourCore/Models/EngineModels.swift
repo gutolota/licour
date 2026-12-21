@@ -95,6 +95,7 @@ public struct InstalledEngine: Codable, Sendable, Equatable, Identifiable {
     public var d3dmetalPath: URL?
     /// Detected from the Mach-O header at import time; `nil` for engines saved before 0.3.0.
     public var architecture: EngineArchitecture?
+    public let catalogID: String?
     public let installedAt: Date
 
     public init(
@@ -110,6 +111,7 @@ public struct InstalledEngine: Codable, Sendable, Equatable, Identifiable {
         dxmtVersion: String? = nil,
         d3dmetalPath: URL? = nil,
         architecture: EngineArchitecture? = nil,
+        catalogID: String? = nil,
         installedAt: Date = Date()
     ) {
         self.id = id
@@ -124,20 +126,29 @@ public struct InstalledEngine: Codable, Sendable, Equatable, Identifiable {
         self.dxmtVersion = dxmtVersion
         self.d3dmetalPath = d3dmetalPath
         self.architecture = architecture
+        self.catalogID = catalogID
         self.installedAt = installedAt
     }
 
     /// Engines saved before 0.3.0 have no architecture and are x86_64.
     public var effectiveArchitecture: EngineArchitecture { architecture ?? .x86_64 }
 
-    /// Engine used when none was chosen explicitly: same architecture only (arm64 is opt-in),
-    /// preferring Wine 11 like the app's defaults, then the first by name.
+    public static let licourWineID = "licour-wine-x86_64-cx26"
+    var isLicourWine: Bool { catalogID == Self.licourWineID && effectiveArchitecture == .x86_64 }
+
+    /// New bottles prefer the catalog build. Existing bottles retain their original lookup order.
+    public static func preferredForNewBottle(in engines: [InstalledEngine]) -> InstalledEngine? {
+        engines.first { $0.isLicourWine } ?? implicitDefault(in: engines)
+    }
+
+    /// Fallback for existing bottles with no binding. Don't let a new install displace a legacy engine.
     public static func implicitDefault(
         in engines: [InstalledEngine],
         architecture: EngineArchitecture = .x86_64
     ) -> InstalledEngine? {
         let candidates = engines.filter { $0.effectiveArchitecture == architecture }
-        return candidates.first { $0.version.contains("11") } ?? candidates.first
+        return candidates.first { $0.version.contains("11") }
+            ?? candidates.first { !$0.isLicourWine } ?? candidates.first
     }
 
     /// Directory containing `wine` / `wineserver` binaries.

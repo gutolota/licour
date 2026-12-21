@@ -3,7 +3,7 @@ import Testing
 @testable import LicourCore
 
 /// Licour's own x86_64 Wine runtime (scripts/build-runtime.sh) replaces the libraries that used to come
-/// from the Sikarugir Template release, and D3DMetal only comes from the user's own Apple GPTK.
+/// from the Sikarugir Template release, and exercises optional Apple GPTK installations.
 @Suite
 struct RuntimeSourcesTests {
     static let x86Header: [UInt8] = [0xcf, 0xfa, 0xed, 0xfe, 0x07, 0x00, 0x00, 0x01]
@@ -14,19 +14,26 @@ struct RuntimeSourcesTests {
         let fm = FileManager.default
         let lib = root.appendingPathComponent("lib", isDirectory: true)
         try fm.createDirectory(at: lib, withIntermediateDirectories: true)
-        for name in libraries + ["libnettle.8.dylib"] {
-            try Data(header + Array(name.utf8)).write(to: lib.appendingPathComponent(name))
+        // mach_header_64: magic and CPU, subtype, MH_DYLIB, then four unused fields.
+        let dylib = header + [0, 0, 0, 0, 6, 0, 0, 0] + [UInt8](repeating: 0, count: 16)
+        for name in libraries {
+            try Data(dylib + Array(name.utf8)).write(to: lib.appendingPathComponent(name))
         }
-        try fm.createDirectory(at: root.appendingPathComponent("licenses/gnutls"), withIntermediateDirectories: true)
-        try Data("LGPL".utf8).write(to: root.appendingPathComponent("licenses/gnutls/COPYING.LESSERv2"))
-        let manifest = """
-        {"name": "licour-runtime", "version": "1", "architecture": "x86_64", "minimumMacOS": "11.0",
-         "builtBy": "scripts/build-runtime.sh", "libraries": [],
-         "components": [{"name": "gnutls", "version": "3.8.14", "license": "LGPL-2.1-or-later",
-                         "url": "https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.14.tar.xz",
-                         "sha256": "7e2d258071f5db9620aa7ff34259331d004f7beafa3eb18560cfaf60acfbf02a"}]}
-        """
-        try Data(manifest.utf8).write(to: root.appendingPathComponent("RUNTIME.json"))
+        for (name, files) in LicourRuntime.licenseFiles {
+            let dir = root.appendingPathComponent("licenses/\(name)")
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            for file in files {
+                try Data("\(name): \(file)".utf8).write(to: dir.appendingPathComponent(file))
+            }
+        }
+        let components = LicourRuntime.licenseFiles.keys.sorted().map { name in
+            LicourRuntimeManifest.Component(name: name, version: name == "gnutls" ? "3.8.14" : "1",
+                license: "Test license", url: "https://example.org/\(name).tar.gz", sha256: String(repeating: "a", count: 64))
+        }
+        // Always declare the full set so a missing file exercises the payload check.
+        let manifest = LicourRuntimeManifest(name: "licour-runtime", version: "1", architecture: "x86_64",
+            minimumMacOS: "11.0", libraries: LicourRuntime.requiredLibraries, components: components)
+        try JSONEncoder().encode(manifest).write(to: root.appendingPathComponent("RUNTIME.json"))
     }
 
     private func tempDir(_ label: String) -> URL {
@@ -49,8 +56,9 @@ struct RuntimeSourcesTests {
         #expect(installed.directory.standardizedFileURL == paths.runtimeDirectory.standardizedFileURL)
         #expect(paths.runtimeDirectory.path.hasSuffix("Engines/Layers/frameworks"))
         #expect(installed.manifest.version == "1")
-        #expect(installed.manifest.components.first?.name == "gnutls")
-        for name in LicourRuntime.requiredLibraries + ["libnettle.8.dylib"] {
+        #expect(installed.manifest.components.count == 7)
+        #expect(installed.manifest.libraries?.count == 8)
+        for name in LicourRuntime.requiredLibraries {
             #expect(fm.fileExists(atPath: paths.runtimeDirectory.appendingPathComponent(name).path))
         }
         #expect(fm.fileExists(atPath: paths.runtimeDirectory.appendingPathComponent("licenses/gnutls/COPYING.LESSERv2").path))
@@ -68,19 +76,23 @@ struct RuntimeSourcesTests {
     }
 
     @Test
-    func importsRuntimeFromTarball() async throws {
+    func refusesRuntimeArchiveButAcceptsItsExtractedFolder() async throws {
         let fm = FileManager.default
         let temp = tempDir("runtime-tar")
         defer { try? fm.removeItem(at: temp) }
-        try Self.writeFakeRuntime(at: temp.appendingPathComponent("src/licour-runtime-x86_64-1"))
-        let archive = temp.appendingPathComponent("licour-runtime-x86_64-1.tar.xz")
+        let folder = temp.appendingPathComponent("src/licour-runtime-x86_64-1")
+        try Self.writeFakeRuntime(at: folder)
+        let archive = temp.appendingPathComponent("licour-runtime-x86_64-1.tar.gz")
         let tar = Process()
         tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        tar.arguments = ["-cJf", archive.path, "-C", temp.appendingPathComponent("src").path, "licour-runtime-x86_64-1"]
+        tar.arguments = ["-czf", archive.path, "-C", folder.deletingLastPathComponent().path, folder.lastPathComponent]
         try tar.run()
         tar.waitUntilExit()
+        try #require(tar.terminationStatus == 0)
         let manager = EngineManager(paths: LicourPaths(baseDirectory: temp.appendingPathComponent("data")))
-        let installed = try await manager.importRuntime(from: archive)
+        await #expect(throws: EngineManagerError.self) { try await manager.importRuntime(from: archive) }
+        #expect(await manager.installedRuntime() == nil)
+        let installed = try await manager.importRuntime(from: folder)
         #expect(fm.fileExists(atPath: installed.directory.appendingPathComponent("libgnutls.30.dylib").path))
     }
 
@@ -203,7 +215,31 @@ struct RuntimeSourcesTests {
         #expect(D3D12Probe.executable.prefix(2) == Data("MZ".utf8))
     }
 
-    /// Apple's Game Porting Toolkit DMG, imported as downloaded by the user (layout of GPTK 1.x–3.x).
+    @Test func bundledD3DMetalRequiresNoticesAndNeverReplacesImports() async throws {
+        let root = tempDir("bundled-d3dmetal")
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: root) }
+        let paths = LicourPaths(baseDirectory: root.appendingPathComponent("data"))
+        let manager = EngineManager(paths: paths)
+        let renderer = root.appendingPathComponent("D3DMetal")
+        try SteamIntegrationTests.writeFakeD3DMetalRenderer(at: renderer)
+        let notices = renderer.appendingPathComponent("Acknowledgements.rtf")
+        await #expect(throws: EngineManagerError.self) { try await manager.installBundledD3DMetal(from: renderer) }
+        #expect(await manager.installedD3DMetalURL() == nil)
+        try Data("notice".utf8).write(to: notices)
+        let layer = try await manager.installBundledD3DMetal(from: renderer)
+        #expect(await manager.installedD3DMetalURL() == layer)
+        let installed = layer.appendingPathComponent("Acknowledgements.rtf")
+        #expect(try Data(contentsOf: installed) == Data("notice".utf8))
+        try Data("user copy".utf8).write(to: installed)
+        _ = try await manager.installBundledD3DMetal(from: renderer)
+        #expect(try Data(contentsOf: installed) == Data("user copy".utf8))
+        try fm.removeItem(at: layer.appendingPathComponent("wine/x86_64-windows/dxgi.dll"))
+        await #expect(throws: EngineManagerError.self) { try await manager.installBundledD3DMetal(from: renderer) }
+        #expect(try Data(contentsOf: installed) == Data("user copy".utf8))
+    }
+
+    /// Disk image with the original nested GPTK layout.
     @Test
     func importsD3DMetalFromTheUsersGPTKDiskImage() async throws {
         let fm = FileManager.default

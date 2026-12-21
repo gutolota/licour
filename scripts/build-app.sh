@@ -37,7 +37,7 @@ SDK_PATH="/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
   ${SWIFTC_OPT[@]+"${SWIFTC_OPT[@]}"} \
   -target arm64-apple-macos14.0 \
   -sdk "$SDK_PATH" \
-  -module-cache-path /tmp/licour-swift-cache \
+  -module-cache-path "$BUILD_DIR/swift-module-cache" \
   -plugin-path /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins \
   "${INCLUDE_FLAGS[@]}" \
   -L "$BIN_PATH" \
@@ -46,6 +46,11 @@ SDK_PATH="/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
   -framework SwiftUI \
   "${SWIFT_SOURCES[@]}" \
   -o "$APP_MACOS/Licour"
+
+# Remove SwiftPM object paths from the release executable before signing the app.
+if [ "$CONFIGURATION" = release ]; then
+  /usr/bin/strip -S "$APP_MACOS/Licour"
+fi
 
 echo "[3/5] Gerando Info.plist e AppIcon.icns..."
 sed \
@@ -77,7 +82,32 @@ if [ -d "$ROOT_DIR/LicourApp/Resources/StudioIcons" ]; then
   cp -R "$ROOT_DIR/LicourApp/Resources/StudioIcons" "$APP_RESOURCES/StudioIcons"
 fi
 
+# Bundled Wine runtime (x86_64 host libraries for the Rosetta engines) plus its LGPL corresponding
+# source. Build it with scripts/build-runtime.sh; override the location with LICOUR_RUNTIME_DIR.
+RUNTIME_DIR="${LICOUR_RUNTIME_DIR:-$ROOT_DIR/build/runtime/licour-runtime-x86_64-1}"
+if [ -f "$RUNTIME_DIR/RUNTIME.json" ]; then
+  bash "$ROOT_DIR/scripts/check-runtime.sh" "$RUNTIME_DIR" "$RUNTIME_DIR-sources.tar"
+  mkdir -p "$APP_RESOURCES/Runtime"
+  cp -R "$RUNTIME_DIR" "$APP_RESOURCES/Runtime/licour-runtime-x86_64-1"
+  if [ -f "$RUNTIME_DIR-sources.tar" ]; then
+    cp "$RUNTIME_DIR-sources.tar" "$APP_RESOURCES/Runtime/"
+  fi
+  echo "    runtime incluído: $RUNTIME_DIR"
+else
+  echo "    AVISO: runtime ausente em $RUNTIME_DIR; o app exigirá importação manual" >&2
+fi
+
+# Optional non-commercial game evaluation package. Do not deep re-sign Apple code.
+if [ -n "${LICOUR_D3DMETAL_DIR:-}" ]; then
+  python3 "$ROOT_DIR/scripts/check-d3dmetal.py" "$LICOUR_D3DMETAL_DIR"
+  cp -R "$LICOUR_D3DMETAL_DIR" "$APP_RESOURCES/D3DMetal"
+fi
+cp "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$ROOT_DIR/LICENSE" "$APP_RESOURCES/"
 echo "[5/5] Assinando bundle (ad-hoc)..."
-/usr/bin/codesign --force --deep --sign - "$APP_BUNDLE"
+/usr/bin/codesign --force --sign - "$APP_BUNDLE"
+/usr/bin/codesign --verify --deep --strict "$APP_BUNDLE"
+if [ -n "${LICOUR_D3DMETAL_DIR:-}" ]; then
+  python3 "$ROOT_DIR/scripts/check-d3dmetal.py" "$APP_RESOURCES/D3DMetal"
+fi
 
 echo "Licour.app pronto em: $APP_BUNDLE"

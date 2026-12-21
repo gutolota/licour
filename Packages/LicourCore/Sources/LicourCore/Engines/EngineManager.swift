@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 /// Errors raised by `EngineManager`.
@@ -79,6 +80,30 @@ public actor EngineManager {
 
     public func engine(id: String) throws -> InstalledEngine? {
         try listEngines().first { $0.id == id }
+    }
+
+    private func requiredEngine(id: String) throws -> InstalledEngine {
+        guard let selected = try engine(id: id) else { throw EngineManagerError.engineNotFound(id) }
+        return selected
+    }
+
+    public func engineForNewBottle(id: String?) throws -> InstalledEngine? {
+        if let id { return try requiredEngine(id: id) }
+        return InstalledEngine.preferredForNewBottle(in: try listEngines())
+    }
+
+    /// Only an unbound bottle can use an implicit engine. A CLI override is a one-shot selection.
+    public func launchEngine(for bottle: Bottle, overrideID: String? = nil) throws -> InstalledEngine {
+        if let id = overrideID ?? bottle.configuration.engineID {
+            let selected = try requiredEngine(id: id)
+            try bottle.validateEngineArchitecture(selected.effectiveArchitecture)
+            return selected
+        }
+        guard let fallback = InstalledEngine.implicitDefault(in: try listEngines(),
+            architecture: bottle.configuration.effectiveEngineArchitecture) else {
+            throw SteamIntegrationError.noEngineAvailable(bottle)
+        }
+        return fallback
     }
 
     private func saveEngines(_ engines: [InstalledEngine]) throws {
@@ -201,6 +226,12 @@ public actor EngineManager {
         kind: EngineKind = .wineCX,
         source: EngineSource = .localImport
     ) throws -> InstalledEngine {
+        try stageEngine(from: sourceURL, name: name, version: version, kind: kind,
+                        source: source, catalogID: nil, dxmtArchive: nil)
+    }
+
+    private func stageEngine(from sourceURL: URL, name: String, version: String, kind: EngineKind,
+                             source: EngineSource, catalogID: String?, dxmtArchive: URL?) throws -> InstalledEngine {
         let fm = FileManager.default
         guard fm.fileExists(atPath: sourceURL.path) else {
             throw EngineManagerError.sourceNotFound(sourceURL)
@@ -232,8 +263,22 @@ public actor EngineManager {
                 throw EngineManagerError.wineBinaryNotFound(destinationRoot)
             }
 
+            let architecture = MachOArchitecture.detectEngine(wineBinary: resolved.wineBinaryURL)
+            if let dxmtArchive {
+                guard architecture == .x86_64 else {
+                    throw EngineManagerError.invalidRuntime(resolved.rootURL, reason: "expected x86_64 Wine")
+                }
+                // Stage next to (never over) Wine's builtins. If either archive fails, no index entry
+                // or shared DXMT layer is left behind or replaced under another running bottle.
+                let layer = resolved.rootURL.appendingPathComponent("licour-dxmt", isDirectory: true)
+                try fm.createDirectory(at: layer, withIntermediateDirectories: false)
+                try extractArchive(at: dxmtArchive, to: layer)
+                guard Self.licourDXMTDirectory(in: resolved.rootURL) != nil else {
+                    throw EngineManagerError.invalidDXMTStructure(dxmtArchive)
+                }
+            }
             stripQuarantine(at: destinationRoot)
-            let hasDXMT = checkDXMTInstalled(in: resolved.rootURL)
+            let hasDXMT = dxmtArchive != nil || checkDXMTInstalled(in: resolved.rootURL)
             let engine = InstalledEngine(
                 id: engineID,
                 name: name,
@@ -244,7 +289,7 @@ public actor EngineManager {
                 wineBinaryURL: resolved.wineBinaryURL,
                 supportsDXMT: hasDXMT,
                 supportsD3DMetal: false,
-                architecture: MachOArchitecture.detectEngine(wineBinary: resolved.wineBinaryURL)
+                architecture: architecture, catalogID: catalogID
             )
 
             var engines = try listEngines()
@@ -349,6 +394,20 @@ public actor EngineManager {
         return try importD3DMetalDirectory(sourceURL, licenseRoots: [sourceURL])
     }
 
+    /// Called only after the user chooses the bundled game evaluation environment.
+    /// Never replace a user's existing copy, even if it is incomplete or another install races us.
+    public func installBundledD3DMetal(from source: URL) throws -> URL {
+        try prepareLayerDirectories()
+        let dest = paths.layersDirectory.appendingPathComponent("d3dmetal", isDirectory: true)
+        if FileManager.default.fileExists(atPath: dest.path) {
+            guard LicourRuntime.isDirectory(dest), Self.hasD3DMetalPayload(at: dest) else {
+                throw EngineManagerError.incompleteD3DMetal(dest)
+            }
+            return dest
+        }
+        return try importD3DMetalDirectory(source, licenseRoots: [], bundled: true)
+    }
+
     private func findDiskImage(inside root: URL, maxDepth: Int) -> URL? {
         let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
         while let url = walker?.nextObject() as? URL {
@@ -367,36 +426,22 @@ public actor EngineManager {
         let mountPoint = paths.cacheDirectory.appendingPathComponent(".dmg-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: mountPoint, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: mountPoint) }
-        let attach = Process()
-        attach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
-        attach.arguments = ["attach", "-readonly", "-nobrowse", "-noautoopen", "-noverify",
-                            "-mountpoint", mountPoint.path, image.path]
-        attach.standardInput = FileHandle.nullDevice
-        attach.standardOutput = Pipe()
-        let stderr = Pipe()
-        attach.standardError = stderr
-        try attach.run()
-        attach.waitUntilExit()
-        guard attach.terminationStatus == 0 else {
-            let details = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let attach = try ProcessRunner.run("/usr/bin/hdiutil", ["attach", "-readonly", "-nobrowse", "-noautoopen", "-noverify",
+                                                                "-mountpoint", mountPoint.path, image.path])
+        guard attach.status == 0 else {
+            let details = attach.stderrText
             throw EngineManagerError.diskImageAttachFailed(image, details: details.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         defer {
             for extra in [[], ["-force"]] {
-                let detach = Process()
-                detach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
-                detach.arguments = ["detach", mountPoint.path, "-quiet"] + extra
-                detach.standardOutput = Pipe()
-                detach.standardError = Pipe()
-                guard (try? detach.run()) != nil else { break }
-                detach.waitUntilExit()
-                if detach.terminationStatus == 0 { break }
+                guard let detach = try? ProcessRunner.run("/usr/bin/hdiutil", ["detach", mountPoint.path, "-quiet"] + extra) else { break }
+                if detach.status == 0 { break }
             }
         }
         return try body(mountPoint)
     }
 
-    private func importD3DMetalDirectory(_ sourceURL: URL, licenseRoots: [URL]) throws -> URL {
+    private func importD3DMetalDirectory(_ sourceURL: URL, licenseRoots: [URL], bundled: Bool = false) throws -> URL {
         let fm = FileManager.default
 
         let wrapperFramework = sourceURL.appendingPathComponent("Contents/SharedSupport/renderer/d3dmetal/external/D3DMetal.framework")
@@ -440,7 +485,18 @@ public actor EngineManager {
         guard Self.hasD3DMetalPayload(at: stage) else { throw EngineManagerError.incompleteD3DMetal(sourceURL) }
         stripQuarantine(at: stage)
         let d3dmetalDest = paths.layersDirectory.appendingPathComponent("d3dmetal", isDirectory: true)
-        if fm.fileExists(atPath: d3dmetalDest.path) {
+        if bundled {
+            for name in ["License.rtf", "Acknowledgements.rtf", "external/libd3dshared.dylib"] {
+                let item = stage.appendingPathComponent(name)
+                guard let info = try? item.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                      info.isRegularFile == true, (info.fileSize ?? 0) > 0 else {
+                    throw EngineManagerError.incompleteD3DMetal(sourceURL)
+                }
+            }
+            guard renamex_np(stage.path, d3dmetalDest.path, UInt32(RENAME_EXCL)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        } else if fm.fileExists(atPath: d3dmetalDest.path) {
             _ = try fm.replaceItemAt(d3dmetalDest, withItemAt: stage)
         } else {
             try fm.moveItem(at: stage, to: d3dmetalDest)
@@ -462,66 +518,69 @@ public actor EngineManager {
             }
     }
 
+    private func prepareLayerDirectories() throws {
+        let fm = FileManager.default
+        for dir in [paths.baseDirectory, paths.enginesDirectory, paths.layersDirectory] {
+            if !fm.fileExists(atPath: dir.path) {
+                try fm.createDirectory(at: dir, withIntermediateDirectories: dir == paths.baseDirectory)
+            }
+            guard LicourRuntime.isDirectory(dir) else {
+                throw EngineManagerError.invalidRuntime(dir, reason: "unsafe installation directory")
+            }
+        }
+    }
+
     // MARK: - Licour runtime
 
-    /// Installs a runtime built by `scripts/build-runtime.sh` (its output directory or a `.tar.*` of it)
-    /// into `Engines/Layers/frameworks`. Refuses runtimes without the required x86_64 libraries and keeps
-    /// the installed one in that case.
+    /// Accept only the trusted build output folder itself. The generic archive extractor cannot
+    /// guarantee confinement. Manifest hashes describe source tarballs, not binary authenticity.
     @discardableResult
     public func importRuntime(from sourceURL: URL) throws -> InstalledRuntime {
+        try importRuntime(from: sourceURL, copy: { try FileManager.default.copyItem(at: $0, to: $1) })
+    }
+
+    func importRuntime(from sourceURL: URL, copy: @Sendable (URL, URL) throws -> Void) throws -> InstalledRuntime {
         let fm = FileManager.default
         guard fm.fileExists(atPath: sourceURL.path) else { throw EngineManagerError.sourceNotFound(sourceURL) }
-        try fm.createDirectory(at: paths.layersDirectory, withIntermediateDirectories: true)
-        let extract = paths.layersDirectory.appendingPathComponent(".runtime-src-" + UUID().uuidString, isDirectory: true)
-        defer { try? fm.removeItem(at: extract) }
-        var isDir: ObjCBool = false
-        fm.fileExists(atPath: sourceURL.path, isDirectory: &isDir)
-        let searchRoot: URL
-        if isDir.boolValue {
-            searchRoot = sourceURL
-        } else {
-            try fm.createDirectory(at: extract, withIntermediateDirectories: true)
-            try extractArchive(at: sourceURL, to: extract)
-            searchRoot = extract
-        }
-        guard let manifestURL = findFile(named: LicourRuntime.manifestFileName, inside: searchRoot, maxDepth: 3) else {
-            throw EngineManagerError.invalidRuntime(sourceURL, reason: "\(LicourRuntime.manifestFileName) not found")
-        }
-        let root = manifestURL.deletingLastPathComponent()
-        let manifest: LicourRuntimeManifest
-        do {
-            manifest = try JSONDecoder().decode(LicourRuntimeManifest.self, from: Data(contentsOf: manifestURL))
-        } catch {
-            throw EngineManagerError.invalidRuntime(sourceURL, reason: "unreadable \(LicourRuntime.manifestFileName): \(error)")
-        }
-        let lib = root.appendingPathComponent("lib", isDirectory: true)
-        for name in LicourRuntime.requiredLibraries {
-            let file = lib.appendingPathComponent(name)
-            guard fm.fileExists(atPath: file.path) else {
-                throw EngineManagerError.invalidRuntime(sourceURL, reason: "missing lib/\(name)")
-            }
-            guard MachOArchitecture.detect(file.resolvingSymlinksInPath()) == .x86_64 else {
-                throw EngineManagerError.invalidRuntime(sourceURL, reason: "lib/\(name) is not an x86_64 library")
-            }
-        }
+        let manifest = try LicourRuntime.validate(sourceURL, installed: false)
+        try prepareLayerDirectories()
 
         let stage = paths.layersDirectory.appendingPathComponent(".runtime-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: stage) }
-        try fm.createDirectory(at: stage, withIntermediateDirectories: true)
-        for item in try fm.contentsOfDirectory(at: lib, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
-            try fm.copyItem(at: item, to: stage.appendingPathComponent(item.lastPathComponent))
+        for name in LicourRuntime.requiredLibraries {
+            try copy(sourceURL.appendingPathComponent("lib/" + name), stage.appendingPathComponent(name))
         }
-        try fm.copyItem(at: manifestURL, to: stage.appendingPathComponent(LicourRuntime.manifestFileName))
-        let licenses = root.appendingPathComponent("licenses", isDirectory: true)
-        if fm.fileExists(atPath: licenses.path) {
-            try fm.copyItem(at: licenses, to: stage.appendingPathComponent("licenses"))
+        try copy(sourceURL.appendingPathComponent(LicourRuntime.manifestFileName),
+                 stage.appendingPathComponent(LicourRuntime.manifestFileName))
+        for (name, files) in LicourRuntime.licenseFiles {
+            let relative = "licenses/" + name
+            let dir = stage.appendingPathComponent(relative)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            for file in files {
+                try copy(sourceURL.appendingPathComponent(relative + "/" + file), dir.appendingPathComponent(file))
+            }
         }
-        stripQuarantine(at: stage)
+        guard try LicourRuntime.validate(stage, installed: true) == manifest else {
+            throw EngineManagerError.invalidRuntime(sourceURL, reason: "manifest changed while staging")
+        }
+        // Atomic swap: on failure the original never moved; on success defer removes the old tree.
+        // Do not fall back to delete-then-move on volumes without swap support.
         let dest = paths.runtimeDirectory
-        if fm.fileExists(atPath: dest.path) {
-            _ = try fm.replaceItemAt(dest, withItemAt: stage)
-        } else {
-            try fm.moveItem(at: stage, to: dest)
+        let replacing = fm.fileExists(atPath: dest.path)
+        guard !replacing || LicourRuntime.isDirectory(dest) else {
+            throw EngineManagerError.invalidRuntime(dest, reason: "unsafe runtime destination")
+        }
+        if replacing {
+            var relationship = FileManager.URLRelationship.other
+            try fm.getRelationship(&relationship, ofDirectoryAt: dest, toItemAt: sourceURL.resolvingSymlinksInPath())
+            guard relationship == .other else {
+                throw EngineManagerError.invalidRuntime(sourceURL, reason: "source inside existing installation")
+            }
+        }
+        let flags = UInt32(replacing ? RENAME_SWAP : RENAME_EXCL)
+        guard renamex_np(stage.path, dest.path, flags) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         return InstalledRuntime(directory: dest, manifest: manifest)
     }
@@ -533,10 +592,8 @@ public actor EngineManager {
 
     nonisolated static func installedRuntime(paths: LicourPaths) -> InstalledRuntime? {
         let dir = paths.runtimeDirectory
-        let fm = FileManager.default
-        guard LicourRuntime.requiredLibraries.allSatisfy({ fm.fileExists(atPath: dir.appendingPathComponent($0).path) }),
-              let data = try? Data(contentsOf: dir.appendingPathComponent(LicourRuntime.manifestFileName)),
-              let manifest = try? JSONDecoder().decode(LicourRuntimeManifest.self, from: data) else { return nil }
+        guard [paths.baseDirectory, paths.enginesDirectory, paths.layersDirectory].allSatisfy(LicourRuntime.isDirectory),
+              let manifest = try? LicourRuntime.validate(dir, installed: true) else { return nil }
         return InstalledRuntime(directory: dir, manifest: manifest)
     }
 
@@ -572,6 +629,24 @@ public actor EngineManager {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
+    static func licourDXMTDirectory(in root: URL) -> URL? {
+        let layer = root.appendingPathComponent("licour-dxmt/v0.80", isDirectory: true)
+        let files = ["x86_64-unix/winemetal.so"] + ["x86_64-windows", "i386-windows"].flatMap { arch in
+            ["d3d11.dll", "dxgi.dll", "winemetal.dll"].map { arch + "/" + $0 }
+        }
+        for name in files {
+            let file = layer.appendingPathComponent(name)
+            guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isReadableKey]),
+                  info.isRegularFile == true, info.isReadable == true, (info.fileSize ?? 0) > 0 else { return nil }
+        }
+        return layer
+    }
+
+    private static let licourDXMT = EngineCatalogEntry(
+        id: "dxmt-v0.80-builtin", name: "DXMT", version: "0.80", category: .dxmt, kind: .custom,
+        downloadURL: URL(string: "https://github.com/3Shain/dxmt/releases/download/v0.80/dxmt-v0.80-builtin.tar.gz"),
+        sha256: "8f260e36b5739e68f3bad613381441385c4dc7b85b78ba8de653d5a6a264529d")
+
     /// Downloads a catalog engine entry, optionally verifies SHA-256, and installs it.
     public func downloadAndInstall(
         entry: EngineCatalogEntry,
@@ -580,15 +655,26 @@ public actor EngineManager {
         guard entry.category == .engine else {
             throw EngineManagerError.invalidCatalogCategory(expected: .engine, actual: entry.category)
         }
+        var dxmtArchive: URL?
+        if entry.id == InstalledEngine.licourWineID {
+            guard let pin = entry.sha256, pin.count == 64, pin.allSatisfy({ $0.isHexDigit }) else {
+                throw EngineCatalogError.missingChecksum
+            }
+            dxmtArchive = try await downloadCatalogEntry(Self.licourDXMT, catalogStore: catalogStore)
+        }
         let cachedFile = try await downloadCatalogEntry(entry, catalogStore: catalogStore)
         let resolvedVersion = Self.deriveVersion(entryVersion: entry.version, fileURL: cachedFile)
-
-        return try importEngine(
+        // A second request can replace the cached layer while the actor awaits the Wine archive.
+        if let dxmtArchive, let pin = Self.licourDXMT.sha256 {
+            let actual = try computeSHA256Hex(fileURL: dxmtArchive)
+            guard actual == pin else { throw EngineManagerError.checksumMismatch(expected: pin, actual: actual) }
+        }
+        return try stageEngine(
             from: cachedFile,
             name: entry.name,
             version: resolvedVersion,
             kind: entry.kind,
-            source: .catalogDownload
+            source: .catalogDownload, catalogID: entry.id, dxmtArchive: dxmtArchive
         )
     }
 
@@ -670,6 +756,9 @@ public actor EngineManager {
             lowerName.hasSuffix(".tar.bz2") || lowerName.hasSuffix(".tar") {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
             process.arguments = ["-xf", archiveURL.path, "-C", destination.path]
+        } else if lowerName.hasSuffix(".zip") {
+            try extractZip(at: archiveURL, to: destination)
+            return
         } else if lowerName.hasSuffix(".tar.7z") || lowerName.hasSuffix(".7z") {
             let sevenZipCandidates = ["/opt/homebrew/bin/7zz", "/opt/homebrew/bin/7z", "/usr/local/bin/7zz", "/usr/local/bin/7z"]
             guard let bin = sevenZipCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
@@ -681,16 +770,39 @@ public actor EngineManager {
             throw EngineManagerError.unsupportedArchiveFormat(archiveURL.pathExtension)
         }
 
-        let stderrPipe = Pipe()
-        process.standardOutput = Pipe()
-        process.standardError = stderrPipe
-        try process.run()
-        process.waitUntilExit()
+        let result = try ProcessRunner.run(process.executableURL!.path, process.arguments ?? [], environment: env)
+        if result.status != 0 {
+            throw EngineManagerError.extractionFailed(status: result.status, details: result.stderrText)
+        }
+    }
 
-        if process.terminationStatus != 0 {
-            let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            let errText = String(data: errData, encoding: .utf8) ?? ""
-            throw EngineManagerError.extractionFailed(status: process.terminationStatus, details: errText)
+    /// Extracts a `.zip` archive into `destination` using `/usr/bin/ditto -x -k`, which preserves the
+    /// `.app` bundle layout, symlinks and permissions. Entry names are listed and validated first so a
+    /// crafted archive can never write outside `destination` (zip-slip: absolute paths or `..` components).
+    private func extractZip(at archiveURL: URL, to destination: URL) throws {
+        let fm = FileManager.default
+        guard fm.isExecutableFile(atPath: "/usr/bin/ditto") else {
+            throw EngineManagerError.unsupportedArchiveFormat("zip (ditto unavailable)")
+        }
+        try fm.createDirectory(at: destination, withIntermediateDirectories: true)
+
+        if fm.isExecutableFile(atPath: "/usr/bin/zipinfo") {
+            let list = try ProcessRunner.run("/usr/bin/zipinfo", ["-1", archiveURL.path])
+            guard list.status == 0 else {
+                throw EngineManagerError.extractionFailed(status: list.status, details: list.stderrText)
+            }
+            let text = list.stdoutText
+            for rawName in text.split(separator: "\n", omittingEmptySubsequences: true) {
+                let name = String(rawName)
+                if name.hasPrefix("/") || rawName.split(separator: "/").contains(where: { $0 == ".." }) {
+                    throw EngineManagerError.extractionFailed(status: 1, details: "zip entry escapes the destination: \\(name)")
+                }
+            }
+        }
+
+        let extract = try ProcessRunner.run("/usr/bin/ditto", ["-x", "-k", archiveURL.path, destination.path])
+        if extract.status != 0 {
+            throw EngineManagerError.extractionFailed(status: extract.status, details: extract.stderrText)
         }
     }
 
@@ -785,13 +897,7 @@ public actor EngineManager {
     }
 
     private func stripQuarantine(at url: URL) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
-        process.arguments = ["-dr", "com.apple.quarantine", url.path]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
-        try? process.run()
-        process.waitUntilExit()
+        _ = try? ProcessRunner.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", url.path])
     }
 
     private static func deriveVersion(entryVersion: String, fileURL: URL) -> String {

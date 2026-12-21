@@ -4,6 +4,75 @@ import Testing
 
 @Suite
 struct EngineManagerTests {
+    @Test
+    func runtimeImportValidatesBeforeReplacing() async throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: temp) }
+        let root = temp.appendingPathComponent("package")
+        let paths = LicourPaths(baseDirectory: temp.appendingPathComponent("data"))
+        let manager = EngineManager(paths: paths)
+        let libs = ["libinotify.0", "libfreetype.6", "libgnutls.30", "libSDL2-2.0.0",
+                    "libnettle.8", "libhogweed.6", "libgmp.10", "libtasn1.6"].map { $0 + ".dylib" }
+        let header = Data([0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1, 3, 0, 0, 0, 6, 0, 0, 0]) + Data(count: 16)
+        try fm.createDirectory(at: root.appendingPathComponent("lib"), withIntermediateDirectories: true)
+        for lib in libs { try header.write(to: root.appendingPathComponent("lib/" + lib)) }
+        let components = try LicourRuntime.licenseFiles.map { name, files in
+            let dir = root.appendingPathComponent("licenses/" + name)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            for file in files { try Data(name.utf8).write(to: dir.appendingPathComponent(file)) }
+            return ["name": name, "version": "1", "license": "MIT", "url": "https://example.org/src",
+                    "sha256": String(repeating: "a", count: 64)]
+        }
+        let manifest = root.appendingPathComponent("RUNTIME.json")
+        let json: [String: Any] = ["name": "licour-runtime", "architecture": "x86_64", "version": "1",
+                                   "libraries": libs, "components": components]
+        let data = try JSONSerialization.data(withJSONObject: json)
+        try data.write(to: manifest)
+        let first = try await manager.importRuntime(from: root)
+        let second = try await manager.importRuntime(from: root)
+        #expect(first == second)
+        #expect(await manager.installedRuntime() == first)
+        let marker = first.directory.appendingPathComponent("marker")
+        try data.write(to: marker)
+        let nested = first.directory.appendingPathComponent("nested")
+        try fm.copyItem(at: root, to: nested)
+        await #expect(throws: EngineManagerError.self) { try await manager.importRuntime(from: nested) }
+        #expect(fm.fileExists(atPath: nested.path))
+        for path in libs.map({ "lib/" + $0 }) + ["licenses/SDL2/LICENSE.txt"] {
+            let file = root.appendingPathComponent(path)
+            let original = try Data(contentsOf: file)
+            try fm.removeItem(at: file)
+            await #expect(throws: EngineManagerError.self) { try await manager.importRuntime(from: root) }
+            try original.write(to: file)
+        }
+        try Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: "x86_64", with: "arm64").utf8).write(to: manifest)
+        await #expect(throws: EngineManagerError.self) { try await manager.importRuntime(from: root) }
+        try data.write(to: manifest)
+        await #expect(throws: EngineManagerError.self) { try await manager.importRuntime(from: manifest) }
+        let file = root.appendingPathComponent("lib/libgmp.10.dylib")
+        var arm = header
+        arm[4] = 12
+        try arm.write(to: file)
+        await #expect(throws: EngineManagerError.self) { try await manager.importRuntime(from: root) }
+        let outside = temp.appendingPathComponent("outside")
+        try header.write(to: outside)
+        try fm.removeItem(at: file)
+        try fm.createSymbolicLink(at: file, withDestinationURL: outside)
+        await #expect(throws: EngineManagerError.self) { try await manager.importRuntime(from: root) }
+        #expect(try Data(contentsOf: outside) == header)
+        try fm.removeItem(at: file)
+        try header.write(to: file)
+        await #expect(throws: CocoaError.self) {
+            try await manager.importRuntime(from: root, copy: { source, destination in
+                if source.lastPathComponent == "libgmp.10.dylib" { throw CocoaError(.fileWriteUnknown) }
+                try FileManager.default.copyItem(at: source, to: destination)
+            })
+        }
+        #expect(try Data(contentsOf: marker) == data)
+        #expect(try fm.contentsOfDirectory(atPath: paths.layersDirectory.path) == ["frameworks"])
+    }
+
     private func repoRecipesDirectory() throws -> URL {
         let testFileURL = URL(fileURLWithPath: #filePath)
         let found = RecipeStore.defaultRecipesDirectory(startingFrom: testFileURL.deletingLastPathComponent())
@@ -57,6 +126,34 @@ struct EngineManagerTests {
         #expect(!(await D3D12Probe.run(in: bottle, engine: engine, layer: empty, supervisor: supervisor)))
     }
 
+    /// Isolated acceptance test using the actual release resources and a downloaded engine.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LICOUR_VERIFY_BUNDLE"] != nil))
+    func realBundledSteamEvaluation() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let resources = URL(fileURLWithPath: try #require(env["LICOUR_VERIFY_BUNDLE"]))
+        let paths = LicourPaths(baseDirectory: URL(fileURLWithPath: try #require(env["LICOUR_VERIFY_LAB"])))
+        let manager = EngineManager(paths: paths)
+        let bottles = BottleManager(paths: paths)
+        try #require(try await bottles.listBottles().isEmpty)
+        try #require(await manager.installedD3DMetalURL() == nil)
+        try #require(await manager.installedRuntime() == nil)
+        let engine = try #require(try await manager.listEngines().first { $0.isLicourWine })
+        _ = try await manager.importRuntime(from: resources.appendingPathComponent("Runtime/licour-runtime-x86_64-1"))
+        _ = try await manager.installBundledD3DMetal(from: resources.appendingPathComponent("D3DMetal"))
+        let data = try Data(contentsOf: resources.appendingPathComponent("Recipes/bottles/steam.json"))
+        var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json.removeValue(forKey: "installer") // Never install or launch Steam in this test.
+        let steam = try JSONDecoder().decode(BottleRecipe.self, from: JSONSerialization.data(withJSONObject: json))
+        try #require(steam.installer == nil)
+        let bottle = try await RecipeEngine(paths: paths).provisionBottle(from: steam, engine: engine)
+        #expect(bottle.configuration.graphicsBackend == .d3dmetal)
+        #expect(try await bottles.listBottles().first?.configuration.graphicsBackend == .d3dmetal)
+        let empty = paths.baseDirectory.appendingPathComponent("empty-layer")
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: false)
+        #expect(!(await D3D12Probe.run(in: bottle, engine: engine, layer: empty,
+                                      supervisor: WineProcessSupervisor(paths: paths))))
+    }
+
     @Test
     func loadsRealEnginesCatalog() throws {
         let recipesDir = try repoRecipesDirectory()
@@ -66,10 +163,11 @@ struct EngineManagerTests {
         #expect(ids.contains("winecx-sikarugir-latest"))
         #expect(ids.contains("dxmt-latest"))
 
+        // The arm64 MetalSharp-Wine entry is present again, re-opened as a native-Steam enabler.
         let ms = try #require(catalog.entries.first { $0.id == "metalsharp-wine-16-arm64" })
-        #expect(ms.sha256 == "6405412933e4043f94dcc1ed92ac1c6cd0674d5d6586edda8fdb640eea912a43")
+        #expect(ms.sha256 == "df8a2f93ec853f5a87065ced30041900238e8be8a7bac155476d0621c8bd9dc1")
         #expect(ms.downloadURL?.absoluteString
-            == "https://github.com/metalsharp/MetalSharp-Wine/releases/download/v16.0/metalsharp-wine-16.0-arm64.tar.xz")
+            == "https://github.com/metalsharp/MetalSharp-Wine/releases/download/v16.0/MetalSharp-Wine-16.0-arm64.zip")
         #expect(ms.githubRepo == nil)  // pinned asset, never "latest"
         #expect(ms.license == "AGPL-3.0")
         #expect(ms.sourceURL?.absoluteString == "https://github.com/metalsharp/MetalSharp-Wine/tree/v16.0")
@@ -235,5 +333,55 @@ struct EngineManagerTests {
         #expect(fm.fileExists(atPath: d3dmetalDest.appendingPathComponent("D3DMetal.framework").path))
         #expect(fm.fileExists(atPath: d3dmetalDest.appendingPathComponent("libd3dshared.dylib").path))
         #expect(await reloadedManager.installedD3DMetalURL() == d3dmetalDest)
+    }
+
+    /// Imports the MetalSharp-Wine `.app` bundle from a `.zip`, and rejects a zip whose entry escapes
+    /// the destination (zip-slip) before extracting anything.
+    @Test
+    func importsZipAppBundleAndRejectsZipSlip() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("licour-zip-import-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+        let paths = LicourPaths(baseDirectory: tempRoot.appendingPathComponent("LicourData", isDirectory: true))
+        let manager = EngineManager(paths: paths)
+
+        // A fake MetalSharp-Wine.app with a `bin/wine` arm64 Mach-O.
+        let wineBin = tempRoot.appendingPathComponent("MetalSharp-Wine.app/Contents/SharedSupport/wine/bin/wine", isDirectory: false)
+        try fm.createDirectory(at: wineBin.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(EngineArchitectureTests.arm64Header).write(to: wineBin)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wineBin.path)
+
+        let zipURL = tempRoot.appendingPathComponent("MetalSharp-Wine-16.0-arm64.zip", isDirectory: false)
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-c", "-k", "--keepParent", tempRoot.appendingPathComponent("MetalSharp-Wine.app").path, zipURL.path]
+        try ditto.run()
+        ditto.waitUntilExit()
+        #expect(ditto.terminationStatus == 0)
+
+        let imported = try await manager.importEngine(from: zipURL, name: "MetalSharp-Wine", version: "16.0", kind: .wineUpstream)
+        #expect(fm.isExecutableFile(atPath: imported.wineBinaryURL.path))
+        #expect(imported.architecture == .arm64)
+
+        // A zip with an entry that escapes the destination is rejected before anything is extracted.
+        let slipWork = tempRoot.appendingPathComponent("slip", isDirectory: true)
+        try fm.createDirectory(at: slipWork, withIntermediateDirectories: true)
+        let slipZip = tempRoot.appendingPathComponent("slip.zip", isDirectory: false)
+        let evilMarker = tempRoot.appendingPathComponent("evil.txt")
+        try Data("evil".utf8).write(to: evilMarker)
+        let zipProc = Process()
+        zipProc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zipProc.arguments = ["-q", slipZip.path, "../evil.txt"]
+        zipProc.currentDirectoryURL = slipWork
+        try zipProc.run()
+        zipProc.waitUntilExit()
+        #expect(zipProc.terminationStatus == 0)
+
+        await #expect(throws: EngineManagerError.self) {
+            try await manager.importEngine(from: slipZip, name: "Slip", version: "1", kind: .wineUpstream)
+        }
+        // Only the successful import remains; the marker outside was never written through.
+        #expect(try await manager.listEngines().count == 1)
+        #expect(try Data(contentsOf: evilMarker) == Data("evil".utf8))
     }
 }

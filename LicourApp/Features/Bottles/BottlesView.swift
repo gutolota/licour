@@ -8,6 +8,7 @@ struct BottlesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 headerSection
+                steamImportSection
                 createBottleSection
                 managedBottlesSection
                 selectedBottleInspector
@@ -38,6 +39,44 @@ struct BottlesView: View {
                 .font(.title2.bold())
             Text("Isolated Wine prefixes in ~/Library/Application Support/Licour/Bottles or a custom folder (e.g., an external SSD).")
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private var steamImportSection: some View {
+        GroupBox("Existing Steam Bottle") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Button("Import Existing Bottle…") { appState.chooseSteamBottle() }
+                        .disabled(appState.installedEngines.isEmpty)
+                    if appState.installedEngines.isEmpty {
+                        Button("Set Up an Engine") { appState.selectedSection = .engines }
+                    } else {
+                        Text("Select the folder containing drive_c. Games stay in place.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let folder = appState.steamImportFolder {
+                    Text(folder.displayPath).font(.caption.monospaced()).textSelection(.enabled)
+                    TextField("Bottle name", text: $appState.steamImportName)
+                    Picker("Engine", selection: $appState.steamImportEngineID) {
+                        Text("Choose the original engine").tag("")
+                        ForEach(appState.installedEngines) { engine in
+                            Text("\(engine.name) \(engine.version) · \(engine.effectiveArchitecture.displayName)" +
+                                 (appState.steamImportSuggestion == engine.id ? " (detected)" : "")).tag(engine.id)
+                        }
+                    }
+                    Text("Use only a trusted prefix and its original engine. Launching with a different Wine version can change the prefix.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Cancel") { appState.steamImportFolder = nil }
+                        Button("Import and Scan") { Task { await appState.confirmSteamImport() } }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(appState.steamImportEngineID.isEmpty || appState.steamImportName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .disabled(appState.isBusy)
         }
     }
 
@@ -211,8 +250,9 @@ struct BottlesView: View {
                         Toggle("Metal HUD", isOn: configBinding(for: bottle, \.metalHUDEnabled))
                         Toggle("Retina (full resolution)", isOn: configBinding(for: bottle, \.retinaMode))
                             .help("Games see the display's real pixels instead of half resolution. Restart Steam after changing.")
-                        Toggle("Compensate interface scaling (192 DPI)", isOn: configBinding(for: bottle, \.retinaDPICompensation))
+                        Toggle("Automatic DPI", isOn: configBinding(for: bottle, \.retinaDPICompensation))
                             .disabled(!bottle.configuration.retinaMode)
+                            .help("Use 192 DPI on a 2× Retina display and restore the previous DPI on a 1× display. Restart Steam after switching displays.")
                         Toggle("Isolate Steam Overlay by default", isOn: steamOptionBinding(for: bottle, \.disableOverlayByDefault, default: false))
                         Toggle("Disable CEF GPU (Steam)", isOn: steamOptionBinding(for: bottle, \.disableCEFGPUAcceleration, default: true))
                     }
@@ -232,7 +272,11 @@ struct BottlesView: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(!status.isAccessibleOnDisk)
 
-                        Button("Run .exe…") {
+                        Menu("Run .exe…") {
+                            Button("Run with Compatibility Help…") {
+                                Task { await appState.chooseAndRunExecutable(in: bottle, showHelp: true) }
+                            }
+                        } primaryAction: {
                             Task { await appState.chooseAndRunExecutable(in: bottle) }
                         }
                         .buttonStyle(.bordered)

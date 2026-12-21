@@ -4,10 +4,74 @@ import LicourCore
 struct DiagnosticsView: View {
     @Bindable var appState: LicourAppState
 
+    private func adjustment(_ action: Compatibility.Action) -> String {
+        action == .tryDXMT ? "DXMT" : String(localized: "Disable synchronization")
+    }
+
+    private func helpPanel(_ session: LicourAppState.HelpSession) -> some View {
+        GroupBox("Compatibility Help") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: session.name).bold()
+                Text(verbatim: session.message)
+                if session.game {
+                    Text("The observed process may be a launcher. Check the game itself. No automatic Steam restart.")
+                    Text("For the overlay, open it, interact, close it and test Join Friend before confirming.")
+                }
+                if !session.confirmed {
+                    switch session.signal {
+                    case .missingRuntime:
+                        Text("Missing libinotify. Import the extracted runtime in Engines.")
+                    case .graphics:
+                        Text("Graphics initialization error.")
+                    case .sync:
+                        Text("MSync initialization error.")
+                    default: EmptyView()
+                    }
+                }
+                if !session.game {
+                    LabeledContent("Adjustments tried", value: "\(session.cycle.tried.count)/2")
+                    if let applied = session.applied {
+                        LabeledContent("This launch only", value: adjustment(applied))
+                        if !session.confirmed && applied != session.saved {
+                            Text("Confirming saves this adjustment for this file, engine version and bottle.")
+                        }
+                    }
+                    if let saved = session.saved {
+                        LabeledContent("Saved adjustment", value: adjustment(saved))
+                    }
+                    if let suggestion = session.suggestion {
+                        LabeledContent("Relaunch once with", value: adjustment(suggestion))
+                    }
+                }
+                HStack {
+                    if session.waiting || session.checking {
+                        ProgressView().controlSize(.small)
+                    } else if session.observed && !session.confirmed {
+                        Button("It worked") { appState.confirmHelp(session.id) }
+                        if session.suggestion != nil {
+                            Button("Try fix") { Task { await appState.retryHelp(session.id) } }
+                        } else {
+                            Button("It did not work") { appState.rejectHelp(session.id) }
+                        }
+                    }
+                    if session.saved != nil {
+                        Button("Forget adjustment") { appState.forgetHelp(session.id) }
+                            .disabled(session.checking)
+                    }
+                    Button("Cancel") { appState.cancelHelp(session.id) }
+                        .help("Stop helping without closing any apps.")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 headerSection
+                if let session = appState.helpSession { helpPanel(session) }
                 runningProcessesSection
                 liveLogsSection
                 systemDoctorSection

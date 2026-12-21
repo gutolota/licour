@@ -93,7 +93,7 @@ public actor RecipeEngine {
         var recipe = recipe
         if recipe.id == "steam" {
             let layer = await EngineManager(paths: paths).installedD3DMetalURL()
-            recipe.graphicsBackend = layer == nil ? .dxmt : .d3dmetal
+            recipe.graphicsBackend = engine.effectiveArchitecture == .x86_64 && layer != nil ? .d3dmetal : .dxmt
         }
         onStep?(.creatingBottle)
         var bottle = try await bottleManager.createBottle(

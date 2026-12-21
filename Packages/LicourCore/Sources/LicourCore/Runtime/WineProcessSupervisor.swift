@@ -6,6 +6,7 @@ public enum WineProcessSupervisorError: Error, LocalizedError, Sendable {
     case wineBinaryMissing(URL)
     case bottleDirectoryMissing(URL)
     case rosettaUnavailable
+    case dxmtUnavailable
     case launchFailed(String)
     case unsupportedBackend(GraphicsBackend, EngineArchitecture)
 
@@ -17,6 +18,8 @@ public enum WineProcessSupervisorError: Error, LocalizedError, Sendable {
             return "Bottle directory not found: \(url.path)"
         case .rosettaUnavailable:
             return "Rosetta 2 (/usr/bin/arch) is unavailable on this Mac."
+        case .dxmtUnavailable:
+            return "A compatible DXMT layer is required for this retry."
         case .launchFailed(let details):
             return "Failed to start Wine process: \(details)"
         case .unsupportedBackend(let backend, let arch):
@@ -41,9 +44,17 @@ public actor WineProcessSupervisor {
 
     private var activeProcesses: [UUID: ActiveProcessRecord] = [:]
     private var trashingBottles: Set<UUID> = []
+    private var launchingPrefixes: Set<String> = []
+    /// Internal helper calls inherit the maintenance scope; an unrelated task never does.
+    @TaskLocal private static var maintenancePrefixes: Set<String> = []
     private var completedExitCodes: [UUID: Int32] = [:]
     private var logBuffer: [ProcessLogEntry] = []
     private var streamSubscribers: [UUID: AsyncStream<ProcessLogEntry>.Continuation] = [:]
+
+    /// Reservations follow the actual prefix directory, including aliases, not a bottle index.
+    nonisolated static func prefixKey(_ path: URL) -> String {
+        path.resolvingSymlinksInPath().standardizedFileURL.path
+    }
 
     public init(paths: LicourPaths = LicourPaths(), maxBufferedLogs: Int = 2000) {
         self.paths = paths
@@ -66,13 +77,15 @@ public actor WineProcessSupervisor {
         let dropped = isARM64 ? Self.arm64DroppedInheritedPrefixes : ["FEX_"]
         var env = inherited.filter { key, _ in !dropped.contains { key.hasPrefix($0) } }
         env["WINEPREFIX"] = request.bottle.path.path
+        // Preserve the CX profile (drive_c/users/crossover) across launches from different shells.
+        if request.engine.isLicourWine { env["CX_REPORT_REAL_USERNAME"] = nil }
 
         let existingPath = env["PATH"] ?? "/usr/bin:/bin"
         env["PATH"] = "\(request.engine.binDirectoryURL.path):\(existingPath)"
 
         var fallbackLibs: [String] = []
         let fm = FileManager.default
-        let effectiveBackend = request.gameRecipe?.graphicsBackend ?? request.bottle.configuration.graphicsBackend
+        let effectiveBackend = request.adjustment == .tryDXMT ? GraphicsBackend.dxmt : request.configuredBackend
         if effectiveBackend == .d3dmetal, !isARM64, let d3dmetalURL = request.d3dmetalLayerURL {
             let externalSubdir = d3dmetalURL.appendingPathComponent("external", isDirectory: true)
             if fm.fileExists(atPath: externalSubdir.path) {
@@ -129,11 +142,7 @@ public actor WineProcessSupervisor {
 
         // Sikarugir Wine 11 builds refuse to spawn processes (run_wineboot failed to start
         // wineboot 1) unless the wrapper marker `SikarugirAppWine11=1` is present.
-        let versionFile = request.engine.wineBinaryURL
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("version", isDirectory: false)
-        let isSikarugirEngine = ((try? String(contentsOf: versionFile, encoding: .utf8)) ?? "")
-            .lowercased().contains("sikarugir")
+        let isSikarugirEngine = Self.isSikarugir(request.engine)
         if isSikarugirEngine, !isARM64 {
             env["SikarugirAppWine11"] = "1"
         }
@@ -143,7 +152,8 @@ public actor WineProcessSupervisor {
             if effectiveBackend == .dxmt { env["GRAPHICS_BACKEND"] = "dxmt" }
             // Same as the lab mirror; a bottle's own WINEDEBUG (environmentVariables) still wins below.
             env["WINEDEBUG"] = "-all"
-        } else if effectiveBackend == .dxmt, let dxmtDir = resolveDXMTDirectory(for: request.engine, isSikarugirEngine: isSikarugirEngine) {
+        } else if request.adjustment != .tryDXMT, effectiveBackend == .dxmt,
+                  let dxmtDir = resolveDXMTDirectory(for: request.engine, isSikarugirEngine: isSikarugirEngine) {
             // DXMT is injected per launch as a separate layer, never copied over the engine.
             env["WINEDLLPATH_DXMT"] = dxmtDir.path
             // Lets a swapchain target a window owned by another process (Steam's CEF GPU process).
@@ -164,7 +174,39 @@ public actor WineProcessSupervisor {
             }
         }
 
+        // Explicit one-shot adjustments win over inherited, recipe and extra values.
+        if request.adjustment == .disableSync {
+            env["WINEMSYNC"] = nil
+            env["WINEESYNC"] = nil
+        } else if request.adjustment == .tryDXMT, !isARM64 {
+            env["WINEDLLPATH_PREPEND"] = nil
+            env["WINEDLLPATH_D3DMETAL"] = nil
+            env["WINEDLLPATH_DXMT"] = resolveDXMTDirectory(for: request.engine, isSikarugirEngine: isSikarugirEngine)?.path
+            env["DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN"] = "1"
+        }
+        // CX 26.3 without Vulkan can overflow wine_dbg_output on dyld's long library search
+        // error during wineboot. Silence only that channel, preserving other diagnostics.
+        if request.engine.isLicourWine {
+            let debug = env["WINEDEBUG"] ?? ""
+            if !debug.hasSuffix("-vulkan") {
+                env["WINEDEBUG"] = debug.isEmpty ? "-vulkan" : debug + ",-vulkan"
+            }
+        }
         return env
+    }
+
+    private static func isSikarugir(_ engine: InstalledEngine) -> Bool {
+        let versionFile = engine.wineBinaryURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("version", isDirectory: false)
+        return ((try? String(contentsOf: versionFile, encoding: .utf8)) ?? "").lowercased().contains("sikarugir")
+    }
+
+    public nonisolated func dxmtAvailability(for request: LaunchRequest) -> Compatibility.DXMT {
+        let active = request.configuredBackend == .dxmt
+        if request.engine.effectiveArchitecture == .arm64 { return active ? .active : .incompatible }
+        guard resolveDXMTDirectory(for: request.engine, isSikarugirEngine: Self.isSikarugir(request.engine)) != nil
+        else { return .missing }
+        return active || request.adjustment == .tryDXMT ? .active : .available
     }
 
     /// Picks the DXMT build to inject.
@@ -190,7 +232,7 @@ public actor WineProcessSupervisor {
                 .appendingPathComponent("wine", isDirectory: true)
             if valid(layer) { return layer }
         }
-        return nil
+        return engine.isLicourWine ? EngineManager.licourDXMTDirectory(in: engine.rootURL) : nil
     }
 
     /// Launches a process inside the requested bottle and engine without blocking on exit.
@@ -198,6 +240,13 @@ public actor WineProcessSupervisor {
         guard !trashingBottles.contains(request.bottle.id) else {
             throw BottleManagerError.bottleBusy(request.bottle.path)
         }
+        let prefix = Self.prefixKey(request.bottle.path)
+        let isMaintenance = Self.maintenancePrefixes.contains(prefix)
+        guard isMaintenance || launchingPrefixes.insert(prefix).inserted else {
+            throw BottleManagerError.bottleBusy(request.bottle.path)
+        }
+        defer { if !isMaintenance { launchingPrefixes.remove(prefix) } }
+        try request.bottle.validateEngineArchitecture(request.engine.effectiveArchitecture)
         let fm = FileManager.default
         guard fm.isExecutableFile(atPath: request.engine.wineBinaryURL.path) else {
             throw WineProcessSupervisorError.wineBinaryMissing(request.engine.wineBinaryURL)
@@ -205,7 +254,7 @@ public actor WineProcessSupervisor {
         guard fm.fileExists(atPath: request.bottle.path.path) else {
             throw WineProcessSupervisorError.bottleDirectoryMissing(request.bottle.path)
         }
-        let backend = request.gameRecipe?.graphicsBackend ?? request.bottle.configuration.graphicsBackend
+        let backend = request.configuredBackend
         if request.engine.effectiveArchitecture == .arm64, backend != .dxmt {
             throw WineProcessSupervisorError.unsupportedBackend(backend, .arm64)
         }
@@ -223,7 +272,12 @@ public actor WineProcessSupervisor {
         process.executableURL = request.engine.wineBinaryURL
         process.arguments = [request.executable] + request.arguments
 
-        process.environment = buildEnvironment(for: request)
+        let environment = buildEnvironment(for: request)
+        if request.adjustment == .tryDXMT,
+           request.engine.effectiveArchitecture == .arm64 || environment["WINEDLLPATH_DXMT"] == nil {
+            throw WineProcessSupervisorError.dxmtUnavailable
+        }
+        process.environment = environment
         process.currentDirectoryURL = request.workingDirectory ?? request.bottle.path
 
         let stdoutPipe = Pipe()
@@ -362,6 +416,16 @@ public actor WineProcessSupervisor {
 
     // MARK: - Introspection & Control
 
+    public func observe(_ previous: LaunchObservation, now: Date = Date())
+        -> (observation: LaunchObservation, status: LaunchObservation.Status) {
+        var observation = previous
+        let process = observation.process
+        observation.ingest(recentLogs(forBottle: process.bottleID, limit: maxBufferedLogs))
+        let status = observation.status(running: runningProcesses(forBottle: process.bottleID),
+                                        exitCode: completedExitCodes[process.id], now: now)
+        return (observation, status)
+    }
+
     public func runningProcesses(forBottle bottleID: UUID? = nil) -> [ManagedProcessInfo] {
         let all = activeProcesses.values.map(\.info)
         let filtered = bottleID.map { id in all.filter { $0.bottleID == id } } ?? all
@@ -418,6 +482,45 @@ public actor WineProcessSupervisor {
 
     /// Runs `wineserver -k` cleanly against a bottle's `WINEPREFIX`.
     public func shutdownBottle(bottle: Bottle, engine: InstalledEngine, useRosetta: Bool = true) async throws {
+        try await withInternalMaintenance(bottle: bottle) { () async throws -> Void in
+            try await shutdownWineserver(bottle: bottle, engine: engine, useRosetta: useRosetta)
+        }
+    }
+
+    /// Supervisor-owned helper launches are allowed under the task's reservation, without releasing
+    /// the prefix for any other task; the public reservation stays in force for the whole operation.
+    func withInternalMaintenance<T: Sendable>(
+        bottle: Bottle, operation: @Sendable () async throws -> T
+    ) async throws -> T {
+        let prefix = Self.prefixKey(bottle.path)
+        return try await Self.$maintenancePrefixes.withValue(Self.maintenancePrefixes.union([prefix])) {
+            try await operation()
+        }
+    }
+
+    private func reservePrefixes(_ bottles: [Bottle]) throws -> [String] {
+        var keys: [String] = []
+        func rollback() { keys.forEach { launchingPrefixes.remove($0) } }
+        for bottle in bottles {
+            let key = Self.prefixKey(bottle.path)
+            guard launchingPrefixes.insert(key).inserted else {
+                rollback()
+                throw BottleManagerError.bottleBusy(bottle.path)
+            }
+            keys.append(key)
+        }
+        return keys
+    }
+
+    public func withIdlePrefixes<T: Sendable>(
+        _ bottles: [Bottle], operation: @Sendable () async throws -> T
+    ) async throws -> T {
+        let keys = try reservePrefixes(bottles)
+        defer { keys.forEach { launchingPrefixes.remove($0) } }
+        return try await operation()
+    }
+
+    private func shutdownWineserver(bottle: Bottle, engine: InstalledEngine, useRosetta: Bool) async throws {
         guard let wineserver = engine.wineserverBinaryURL else {
             throw WineProcessSupervisorError.wineBinaryMissing(
                 engine.binDirectoryURL.appendingPathComponent("wineserver")
@@ -435,8 +538,9 @@ public actor WineProcessSupervisor {
                 useRosetta: useRosetta
             )
         )
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
+        // Unread pipes would deadlock once Wine writes more than the pipe buffer.
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
         try process.run()
         process.waitUntilExit()
     }

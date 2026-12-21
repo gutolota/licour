@@ -32,7 +32,11 @@ public enum SteamWebHelperPatch {
     static let donorArgs = " --in-process-gpu"
 
     public static func patch(_ data: Data) -> PatchResult {
-        if data.range(of: utf16z(targetName)) != nil { return .alreadyPatched }
+        // Licour Wine compiles the switch into kernelbase; its literals need not be adjacent.
+        // Never retarget a donor when the helper is already referenced but the switch is absent.
+        if data.range(of: utf16z(targetName)) != nil {
+            return data.range(of: utf16z(donorArgs)) == nil ? .unsupported : .alreadyPatched
+        }
 
         let donor = utf16z(donorName)
         guard let first = data.range(of: donor),

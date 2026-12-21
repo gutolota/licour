@@ -98,7 +98,7 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
         dllOverrides: [String: DLLOverrideMode] = [:],
         steamOptions: SteamBottleOptions? = nil,
         retinaMode: Bool = false,
-        retinaDPICompensation: Bool = false,
+        retinaDPICompensation: Bool = true,
         engineArchitecture: EngineArchitecture? = nil
     ) {
         self.engineArchitecture = engineArchitecture
@@ -131,7 +131,7 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
         dllOverrides = try c.decodeIfPresent([String: DLLOverrideMode].self, forKey: .dllOverrides) ?? [:]
         steamOptions = try c.decodeIfPresent(SteamBottleOptions.self, forKey: .steamOptions)
         retinaMode = try c.decodeIfPresent(Bool.self, forKey: .retinaMode) ?? false
-        retinaDPICompensation = try c.decodeIfPresent(Bool.self, forKey: .retinaDPICompensation) ?? false
+        retinaDPICompensation = try c.decodeIfPresent(Bool.self, forKey: .retinaDPICompensation) ?? retinaMode
         engineArchitecture = try c.decodeIfPresent(EngineArchitecture.self, forKey: .engineArchitecture)
     }
 

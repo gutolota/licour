@@ -52,6 +52,15 @@ public struct GameLibraryService: Sendable {
 
     public init() {}
 
+    /// Collapses copies of the same installation seen from several bottles (e.g. the Licour shared
+    /// library linked into every Steam bottle), keeping the first. Play still routes via `GameBottleChoice`.
+    public static func uniqueByInstallation(_ games: [InstalledGame]) -> [InstalledGame] {
+        var seen = Set<String>()
+        return games.filter {
+            seen.insert("\($0.manifest.appID)|\($0.manifest.installDirectoryURL.standardizedFileURL.path)").inserted
+        }
+    }
+
     /// Resolve against current manifests in just the requested bottle, never a UI snapshot or another bottle.
     public func resolveShortcut(
         _ play: LicourURL.Play, bottleManager: BottleManager, recipeStore: RecipeStore? = nil

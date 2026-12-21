@@ -74,6 +74,19 @@ public struct LaunchRequest: Sendable {
     public let isSteamClient: Bool
     public let extraEnvironment: [String: String]
     public let d3dmetalLayerURL: URL?
+    public private(set) var adjustment: Compatibility.Action? = nil
+
+    /// Returns a single-attempt copy. UI actions never become runtime settings.
+    public func applying(_ action: Compatibility.Action) -> LaunchRequest? {
+        guard action.isOverride else { return nil }
+        var copy = self
+        copy.adjustment = action
+        return copy
+    }
+
+    var configuredBackend: GraphicsBackend {
+        gameRecipe?.graphicsBackend ?? bottle.configuration.graphicsBackend
+    }
 
     public init(
         bottle: Bottle,

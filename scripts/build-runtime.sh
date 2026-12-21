@@ -33,12 +33,20 @@ COMPONENTS=(
   "gmp|6.3.0|https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz|a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898|LGPL-3.0-or-later OR GPL-2.0-or-later|COPYING.LESSERv3 COPYINGv2 COPYINGv3"
   "nettle|3.10.2|https://ftp.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz|fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5|LGPL-3.0-or-later OR GPL-2.0-or-later|COPYING.LESSERv3 COPYINGv2 COPYINGv3"
   "libtasn1|4.21.0|https://ftp.gnu.org/gnu/libtasn1/libtasn1-4.21.0.tar.gz|1d8a444a223cc5464240777346e125de51d8e6abf0b8bac742ac84609167dc87|LGPL-2.1-or-later|COPYING.LESSERv2 COPYING"
-  "gnutls|3.8.14|https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.14.tar.xz|7e2d258071f5db9620aa7ff34259331d004f7beafa3eb18560cfaf60acfbf02a|LGPL-2.1-or-later|LICENSE COPYING.LESSERv2 COPYING"
+  "gnutls|3.8.14|https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.14.tar.xz|7e2d258071f5db9620aa7ff34259331d004f7beafa3eb18560cfaf60acfbf02a|LGPL-2.1-or-later|COPYING.LESSERv2 COPYING"
   "SDL2|2.32.10|https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz|5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165|Zlib|LICENSE.txt"
 )
 
 # Libraries the engines load (by leaf name) and therefore must exist in lib/.
 REQUIRED_LIBS=(libinotify.0.dylib libfreetype.6.dylib libgnutls.30.dylib libSDL2-2.0.0.dylib)
+LIBS=("${REQUIRED_LIBS[@]}" libnettle.8.dylib libhogweed.6.dylib libgmp.10.dylib libtasn1.6.dylib)
+
+# Machine-readable pins for check-runtime.sh; never fetch or build in this mode.
+if [ "${1:-}" = --contract ]; then
+  printf '%s|%s|%s\n' "$RUNTIME_VERSION" "$ARCH" "$DEPLOYMENT_TARGET"
+  printf '%s\n' "${LIBS[*]}" "${COMPONENTS[@]}"
+  exit 0
+fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/build/runtime"
@@ -121,7 +129,7 @@ export CXX="clang++ -arch $ARCH"
 export OBJC="clang -arch $ARCH"
 export CC_FOR_BUILD="clang"
 # Fail loudly instead of silently using APIs newer than the deployment target.
-export CFLAGS="-O2 -Werror=unguarded-availability-new"
+export CFLAGS="-O2 -Werror=unguarded-availability-new -ffile-prefix-map=$WORK=/build"
 export CXXFLAGS="-O2"
 export CPPFLAGS="-I$PREFIX/include"
 export LDFLAGS="-L$PREFIX/lib -Wl,-headerpad_max_install_names"
@@ -142,7 +150,7 @@ unpack() {  # unpack <name> -> echoes the source dir
   local c url dir
   for c in "${COMPONENTS[@]}"; do [ "$(field "$c" 1)" = "$1" ] && url="$(field "$c" 3)"; done
   tar -xf "$SRC_CACHE/$(basename "$url")" -C "$WORK/build"
-  dir="$(tar -tf "$SRC_CACHE/$(basename "$url")" | head -1 | cut -d/ -f1)"
+  dir="$(tar -tf "$SRC_CACHE/$(basename "$url")" | awk -F/ 'NR==1 {print $1}')"
   echo "$WORK/build/$dir"
 }
 
@@ -163,7 +171,10 @@ autotools freetype --without-harfbuzz --without-png --without-bzip2 --without-br
 autotools gmp
 autotools nettle --disable-documentation --disable-openssl
 autotools libtasn1 --disable-doc
-autotools gnutls --with-included-unistring --without-p11-kit \
+# gnutls' priority.c calls strchrnul (macOS 15.4+) via the SDK declaration even when gnulib builds
+# its fallback; rename it so both the call and gnulib's gl/strchrnul.c use the fallback.
+CFLAGS="$CFLAGS -Dstrchrnul=licour_gl_strchrnul" \
+autotools gnutls --sysconfdir=/etc --with-included-unistring --without-p11-kit \
   --without-idn --without-zlib --without-brotli --without-zstd --without-tpm --without-tpm2 \
   --disable-doc --disable-manpages --disable-tests --disable-tools --disable-cxx --disable-nls \
   --disable-guile --disable-libdane
@@ -177,7 +188,7 @@ echo "Building SDL2..."
   && cmake --build "$src/build" -j "$JOBS" && cmake --install "$src/build" ) >"$LOGS/SDL2.log" 2>&1 \
   || { echo "Build of SDL2 failed; see $LOGS/SDL2.log" >&2; tail -30 "$LOGS/SDL2.log" >&2; exit 1; }
 
-# --- assemble: real dylibs + soname symlinks, relocatable install names, ad-hoc signature ---
+# --- assemble: regular files named by soname, relocatable install names, ad-hoc signature ---
 rm -rf "$DEST"; mkdir -p "$DEST/lib" "$DEST/licenses"
 copy_lib() {  # copy_lib <soname>: copies the resolved file under its soname
   local real; real="$(cd "$PREFIX/lib" && readlink -f "$1")"
@@ -185,12 +196,13 @@ copy_lib() {  # copy_lib <soname>: copies the resolved file under its soname
   chmod 755 "$DEST/lib/$1"
 }
 # The four required libraries plus what they link against.
-for so in "${REQUIRED_LIBS[@]}" libnettle.8.dylib libhogweed.6.dylib libgmp.10.dylib libtasn1.6.dylib; do copy_lib "$so"; done
+for so in "${LIBS[@]}"; do copy_lib "$so"; done
 
 for lib in "$DEST"/lib/*.dylib; do
   base="$(basename "$lib")"
+  strip -S "$lib"
   install_name_tool -id "@rpath/$base" "$lib"
-  otool -L "$lib" | tail -n +2 | awk '{print $1}' | while read -r dep; do
+  otool -L "$lib" | awk 'NR>2 {sub(/^[[:space:]]+/, ""); sub(/ \(compatibility version .*/, ""); print}' | while IFS= read -r dep; do
     case "$dep" in
       "$PREFIX"/lib/*|@rpath/*)
         leaf="$(basename "$dep")"
@@ -216,10 +228,13 @@ for so in "${REQUIRED_LIBS[@]}"; do [ -f "$DEST/lib/$so" ] || { echo "Missing $s
 json_components=""
 for c in "${COMPONENTS[@]}"; do
   name="$(field "$c" 1)"
-  src="$WORK/build/$(tar -tf "$SRC_CACHE/$(basename "$(field "$c" 3)")" | head -1 | cut -d/ -f1)"
+  src="$WORK/build/$(tar -tf "$SRC_CACHE/$(basename "$(field "$c" 3)")" | awk -F/ 'NR==1 {print $1}')"
   mkdir -p "$DEST/licenses/$name"
-  for f in $(field "$c" 6); do cp "$src/$f" "$DEST/licenses/$name/$(basename "$f")"; done
-  json_components="$json_components$( [ -n "$json_components" ] && echo ,)
+  for f in $(field "$c" 6); do
+    [ -s "$src/$f" ] || { echo "Missing licence: $src/$f" >&2; exit 1; }
+    cp -L "$src/$f" "$DEST/licenses/$name/$(basename "$f")"
+  done
+  json_components="$json_components${json_components:+,}
     {\"name\": \"$name\", \"version\": \"$(field "$c" 2)\", \"license\": \"$(field "$c" 5)\", \"url\": \"$(field "$c" 3)\", \"sha256\": \"$(field "$c" 4)\"}"
 done
 libs_json="$(cd "$DEST/lib" && ls *.dylib | sed 's/.*/"&"/' | paste -sd, -)"
@@ -239,8 +254,8 @@ EOF
 # Corresponding source: the exact tarballs plus the build script (no patches are applied).
 SRC_TAR="$OUT/$NAME-sources.tar"
 rm -f "$SRC_TAR"
-tar -cf "$SRC_TAR" -C "$SRC_CACHE" $(for c in "${COMPONENTS[@]}"; do basename "$(field "$c" 3)"; done) \
-  -C "$ROOT/scripts" build-runtime.sh
+COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --uname root --gname wheel -cf "$SRC_TAR" -C "$SRC_CACHE" $(for c in "${COMPONENTS[@]}"; do basename "$(field "$c" 3)"; done) \
+  -C "$(cd "$(dirname "$0")" && pwd)" build-runtime.sh
 
 echo "Built $DEST in $(( $(date +%s) - START ))s"
 ls -l "$DEST/lib"

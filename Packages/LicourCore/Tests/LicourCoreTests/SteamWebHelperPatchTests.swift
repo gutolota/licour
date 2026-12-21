@@ -32,6 +32,13 @@ struct SteamWebHelperPatchTests {
         #expect(SteamWebHelperPatch.patch(d) == .alreadyPatched)
     }
 
+    @Test func requiresGPUFlagForBuiltinHelper() {
+        let helper = utf16("steamwebhelper.exe") + Data(count: 2)
+        #expect(SteamWebHelperPatch.patch(helper) == .unsupported)
+        let builtin = utf16(" --in-process-gpu") + Data(count: 512) + helper
+        #expect(SteamWebHelperPatch.patch(builtin) == .alreadyPatched)
+    }
+
     @Test func refusesUnknownLayout() {
         var d = Data(repeating: 0, count: 64)
         d += utf16("\\Tools\\Launcher.exe") + Data(count: 4) + utf16(" --something-else") + Data(count: 2)

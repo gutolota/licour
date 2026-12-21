@@ -4,6 +4,16 @@ import LicourCore
 import Observation
 import UniformTypeIdentifiers
 
+private extension WineProcessSupervisor {
+    // Keep the final managed-process check and launch in one actor turn.
+    func launchIfIdle(_ request: LaunchRequest) throws -> ManagedProcessInfo {
+        guard runningProcesses(forBottle: request.bottle.id).isEmpty else {
+            throw BottleManagerError.bottleBusy(request.bottle.path)
+        }
+        return try launch(request)
+    }
+}
+
 public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
     case library = "Library"
     case bottles = "Bottles"
@@ -27,6 +37,187 @@ public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
 @MainActor
 @Observable
 public final class LicourAppState {
+    struct HelpSession {
+        let id = UUID()
+        let name: String
+        let game: Bool
+        var request: LaunchRequest?
+        var key: CompatibilityStore.Key?
+        var cycle = Compatibility.Cycle()
+        var saved: Compatibility.Action?
+        var applied: Compatibility.Action?
+        var suggestion: Compatibility.Action?
+        var signal: Compatibility.Signal = .unknown
+        var waiting = true
+        var checking = false
+        var confirmed = false
+        var observed = false
+        var message = String(localized: "Preparing launch…")
+    }
+
+    private(set) var helpSession: HelpSession?
+    @ObservationIgnored private var observationTask: Task<Void, Never>?
+
+    private func beginHelp(_ name: String, game: Bool) -> UUID {
+        observationTask?.cancel()
+        let session = HelpSession(name: name, game: game)
+        helpSession = session
+        return session.id
+    }
+
+    func cancelHelp(_ id: UUID) {
+        guard helpSession?.id == id else { return }
+        observationTask?.cancel()
+        helpSession?.cycle.cancel()
+        helpSession = nil
+    }
+
+    private func helpFailed(_ error: Error, id: UUID) {
+        guard helpSession?.id == id else { return }
+        lastError = error.localizedDescription.forDisplay
+        helpSession?.message = error.localizedDescription.forDisplay
+        helpSession?.waiting = false
+        helpSession?.checking = false
+        helpSession?.suggestion = nil
+        helpSession?.applied = nil
+        helpSession?.observed = false
+    }
+
+    // Resolve without the Steam-specific binary patch.
+    private func standaloneEngine(_ bottle: Bottle) async throws -> InstalledEngine {
+        try await engineManager.launchEngine(for: bottle)
+    }
+
+    private func executableKey(_ request: LaunchRequest) async throws -> CompatibilityStore.Key {
+        try await Task.detached(priority: .utility) {
+            try CompatibilityStore.key(executable: URL(fileURLWithPath: request.executable),
+                engineVersion: request.engine.version, bottleID: request.bottle.id)
+        }.value
+    }
+
+    private func reserve(_ signal: Compatibility.Signal, in session: inout HelpSession) -> Compatibility.Action? {
+        guard let request = session.request else { return nil }
+        let environment = supervisor.buildEnvironment(for: request)
+        return session.cycle.retry(signal, previousEnded: true, consent: true,
+            dxmt: supervisor.dxmtAvailability(for: request),
+            syncEnabled: environment["WINEMSYNC"] == "1" || environment["WINEESYNC"] == "1")
+    }
+
+    private func observeLaunch(_ process: ManagedProcessInfo, id: UUID) {
+        helpSession?.message = String(localized: "Watching the launch for up to 30 seconds…")
+        observationTask = Task { [weak self, supervisor] in
+            var observation = LaunchObservation(process: process)
+            while !Task.isCancelled {
+                let result = await supervisor.observe(observation)
+                guard !Task.isCancelled, var session = self?.helpSession, session.id == id else { return }
+                observation = result.observation
+                if result.status == .waiting {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    continue
+                }
+                session.waiting = false
+                session.observed = true
+                session.signal = observation.signal
+                session.message = result.status == .ask ? String(localized: "Did it work?")
+                    : String(localized: "The observed process exited with an error.")
+                // Preview on a copy. Only the user's retry reserves a real attempt.
+                var preview = session
+                session.suggestion = self?.reserve(session.signal, in: &preview)
+                self?.helpSession = session
+                return
+            }
+        }
+    }
+
+    func rejectHelp(_ id: UUID) {
+        guard helpSession?.id == id else { return }
+        helpSession?.observed = false
+        helpSession?.message = String(localized: "No safe retry available. Review the logs below. No changes saved.")
+    }
+
+    func confirmHelp(_ id: UUID) {
+        guard let session = helpSession, session.id == id, !session.waiting, !session.checking,
+              session.observed, !session.confirmed else { return }
+        do {
+            if let action = session.applied, let key = session.key {
+                try CompatibilityStore(paths: paths).save(action, for: key, confirmed: true)
+                helpSession?.saved = action
+            }
+            helpSession?.confirmed = true
+            helpSession?.suggestion = nil
+            helpSession?.message = String(localized: "Confirmed by you.")
+        } catch { lastError = error.localizedDescription.forDisplay }
+    }
+
+    func forgetHelp(_ id: UUID) {
+        guard let session = helpSession, session.id == id, !session.checking, let key = session.key else { return }
+        do {
+            try CompatibilityStore(paths: paths).forget(key)
+            helpSession?.saved = nil
+        } catch { lastError = error.localizedDescription.forDisplay }
+    }
+
+    // A launcher may have left untracked children. Wait only on the prefix lock;
+    // terminate only our own waiter on timeout, never the server or the app.
+    private func prefixIdle(_ request: LaunchRequest, id: UUID) async throws -> Bool {
+        guard let server = request.engine.wineserverBinaryURL,
+              await supervisor.runningProcesses(forBottle: request.bottle.id).isEmpty,
+              helpSession?.id == id else { return false }
+        let waiter = Process()
+        waiter.executableURL = server
+        waiter.arguments = ["-w"]
+        let environment = supervisor.buildEnvironment(for: request)
+        guard environment["WINEPREFIX"] == request.bottle.path.path else { return false }
+        waiter.environment = environment
+        waiter.currentDirectoryURL = request.bottle.path
+        waiter.standardOutput = FileHandle.nullDevice
+        waiter.standardError = FileHandle.nullDevice
+        try waiter.run()
+        defer { if waiter.isRunning { waiter.terminate() } }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while waiter.isRunning {
+            guard helpSession?.id == id, ContinuousClock.now < deadline else { return false }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return waiter.terminationStatus == 0
+    }
+
+    func retryHelp(_ id: UUID) async {
+        guard var session = helpSession, session.id == id, !session.waiting, !session.checking,
+              let base = session.request, let suggestion = session.suggestion else { return }
+        helpSession?.checking = true
+        defer { if helpSession?.id == id { helpSession?.checking = false } }
+        do {
+            guard try await executableKey(base) == session.key,
+                  try await bottleManager.bottle(idOrName: base.bottle.id.uuidString) == base.bottle,
+                  try await standaloneEngine(base.bottle) == base.engine else {
+                if helpSession?.id == id { cancelHelp(id); lastError = String(localized: "Launch settings changed. Select the file again.") }
+                return
+            }
+            let idle = try await prefixIdle(base, id: id)
+            guard helpSession?.id == id, !Task.isCancelled else { return }
+            guard idle else {
+                helpSession?.message = String(localized: "Cannot verify that the bottle is idle. Close its apps before retrying.")
+                return
+            }
+            let signal = session.signal
+            guard let action = reserve(signal, in: &session), action == suggestion,
+                  let request = base.applying(action) else {
+                helpSession?.suggestion = nil
+                return
+            }
+            session.waiting = true
+            session.suggestion = nil
+            session.applied = action
+            session.signal = .unknown
+            helpSession = session
+            let process = try await supervisor.launchIfIdle(request)
+            guard helpSession?.id == id else { return }
+            lastError = nil
+            observeLaunch(process, id: id)
+        } catch { helpFailed(error, id: id) }
+    }
+
     // Navigation & feedback
     public var selectedSection: SidebarSection = .library
     public var statusMessage: String?
@@ -56,12 +247,130 @@ public final class LicourAppState {
     let gameLaunchGate = BottleLaunchGate()
     public var librarySearchQuery: String = ""
     public var manualSteamURLText: String = ""
+    /// Where Steam games are installed. Switching never moves or deletes installed games.
+    var gameStorageMode: GameStorageMode = GameStorageMode(
+        rawValue: UserDefaults.standard.string(forKey: "gameStorageMode") ?? ""
+    ) ?? .shared {
+        didSet {
+            guard gameStorageMode != oldValue else { return }
+            UserDefaults.standard.set(gameStorageMode.rawValue, forKey: "gameStorageMode")
+            applyGameStorageToSteamBottles()
+        }
+    }
+    /// Per-bottle status for bottles that could not be updated yet (Steam or a game running).
+    var gameStoragePending: [UUID: String] = [:]
+    var gameStorageTask: Task<Void, Never>?
+
+    /// Applies the current mode to every accessible bottle with Steam (or just `only`).
+    @discardableResult
+    func applyGameStorageToSteamBottles(only: [Bottle]? = nil) -> Task<Void, Never> {
+        let mode = gameStorageMode
+        let bottles = only ?? bottleStatuses.filter(\.isAccessibleOnDisk).map(\.bottle)
+            .filter { steamService.isSteamInstalled(in: $0) }
+        let previous = gameStorageTask
+        let task = Task {
+            await previous?.value
+            for bottle in bottles {
+                do {
+                    try await steamService.applyGameStorage(mode, to: bottle)
+                    gameStoragePending[bottle.id] = nil
+                } catch BottleManagerError.bottleBusy {
+                    gameStoragePending[bottle.id] = "Quit Steam in \(bottle.name) to apply."
+                } catch {
+                    gameStoragePending[bottle.id] = "\(bottle.name): \(error.localizedDescription)"
+                }
+            }
+            await refreshRuntimeState()
+        }
+        gameStorageTask = task
+        return task
+    }
+    var preparationGameID: String?
+    var preparationTarget: UUID?
+    var preparationStatus: String?
+    var preparationTask: Task<Void, Never>?
+
+    var preparationSources: [InstalledGame] {
+        installedGames.filter { game in
+            game.manifest.stateFlags == 4 && bottleStatuses.contains { status in
+                status.isAccessibleOnDisk && status.bottle.id == game.bottleID &&
+                game.manifest.libraryPath.standardizedFileURL.path == status.bottle.defaultSteamDirectoryURL.standardizedFileURL.path
+            }
+        }
+    }
+
+    var preparationTargets: [Bottle] {
+        guard let game = preparationSources.first(where: { $0.id == preparationGameID }) else { return [] }
+        return bottleStatuses.filter { status in
+            status.isAccessibleOnDisk && status.bottle.id != game.bottleID &&
+            steamService.isSteamInstalled(in: status.bottle) &&
+            !installedGames.contains { $0.bottleID == status.bottle.id && $0.manifest.appID == game.manifest.appID }
+        }.map(\.bottle)
+    }
+
+    func startPreparation() {
+        guard preparationTask == nil, !isBusy, !isProvisioningSteam,
+              let game = preparationSources.first(where: { $0.id == preparationGameID }),
+              let id = UInt32(exactly: game.manifest.appID), id > 0,
+              let source = bottleStatuses.first(where: { $0.bottle.id == game.bottleID })?.bottle,
+              let target = preparationTargets.first(where: { $0.id == preparationTarget }) else {
+            preparationStatus = "Choose a complete game and a different, available Steam bottle."
+            return
+        }
+        let job = GamePreparation(appID: id, apps: source.defaultSteamDirectoryURL.appending(path: "steamapps"), drive: target.driveCURL)
+        preparationStatus = "Checking both bottles and preparing files…"
+        preparationTask = Task {
+            defer { preparationTask = nil }
+            do {
+                try Task.checkCancellation()
+                _ = try await steamService.withIdleBottles(source, target) {
+                    try await job.seedInstalledGame()
+                }
+                preparationStatus = "Files prepared. Open Steam in \(target.name), choose Install for \(game.manifest.name) and verify the existing files. Refresh Library when finished."
+            } catch is CancellationError {
+                preparationStatus = "Preparation stopped. Check the destination before retrying."
+            } catch GamePreparation.Failure.clone {
+                preparationStatus = "\(GamePreparation.Failure.clone.localizedDescription) Otherwise open Steam in \(target.name) and install \(game.manifest.name) normally."
+            } catch { preparationStatus = error.localizedDescription }
+        }
+    }
     public var isProvisioningSteam: Bool = false
     public var steamProvisioningStatus: String?
     public private(set) var pendingAppShortcuts: Set<String> = []
     @ObservationIgnored private var incomingURLRouter = IncomingURLRouter()
 
     // Bottles creation & inspector state
+    var steamImportFolder: URL?
+    var steamImportName = ""
+    var steamImportEngineID = ""
+    var steamImportSuggestion: String?
+
+    func chooseSteamBottle() {
+        guard let folder = pickDirectory(prompt: "Select Wine Prefix") else { return }
+        let engine = SteamBottleEngineDetection.suggestedEngine(at: folder, among: installedEngines)
+        steamImportFolder = folder
+        steamImportName = folder.lastPathComponent
+        steamImportEngineID = engine?.id ?? ""
+        steamImportSuggestion = engine?.id
+    }
+
+    func confirmSteamImport() async {
+        guard !isBusy, let folder = steamImportFolder,
+              let engine = installedEngines.first(where: { $0.id == steamImportEngineID }) else { return }
+        busyMessage = "Importing Steam bottle…"
+        defer { busyMessage = nil }
+        do {
+            let imported = try await bottleManager.importSteamBottle(at: folder,
+                name: steamImportName.trimmingCharacters(in: .whitespacesAndNewlines), engine: engine)
+            steamImportFolder = nil
+            selectedBottleID = imported.id
+            lastError = nil
+            await refreshRuntimeState()
+            librarySearchQuery = ""
+            selectedSection = .library
+        } catch { lastError = error.localizedDescription.forDisplay }
+    }
+
     public var newBottleName: String = ""
     public var selectedRecipeID: String = "steam"
     public var selectedCreateEngineID: String = ""
@@ -125,8 +434,9 @@ public final class LicourAppState {
 
     public var filteredGames: [InstalledGame] {
         let query = librarySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return installedGames }
-        return installedGames.filter {
+        let games = GameLibraryService.uniqueByInstallation(installedGames)
+        guard !query.isEmpty else { return games }
+        return games.filter {
             $0.manifest.name.localizedCaseInsensitiveContains(query)
                 || String($0.manifest.appID).contains(query)
                 || $0.bottleName.localizedCaseInsensitiveContains(query)
@@ -208,11 +518,11 @@ public final class LicourAppState {
 
             // arm64 engines are opt-in: never preselected.
             if selectedCreateEngineID.isEmpty,
-               let preferredEngine = InstalledEngine.implicitDefault(in: installedEngines) {
+               let preferredEngine = InstalledEngine.preferredForNewBottle(in: installedEngines) {
                 selectedCreateEngineID = preferredEngine.id
             }
             if selectedDXMTTargetEngineID.isEmpty,
-               let preferredDXMTEngine = InstalledEngine.implicitDefault(in: installedEngines) {
+               let preferredDXMTEngine = InstalledEngine.preferredForNewBottle(in: installedEngines) {
                 selectedDXMTTargetEngineID = preferredDXMTEngine.id
             }
             if selectedBottleID == nil || !bottleStatuses.contains(where: { $0.bottle.id == selectedBottleID }) {
@@ -294,28 +604,36 @@ public final class LicourAppState {
             lastError = String(localized: "Recipe 'steam' not found.")
             return
         }
-        if installedEngines.isEmpty, let wine11 = catalogEntries.first(where: { $0.id == "wine-sikarugir-11" }) {
-            // Fresh Mac: fetch the recommended engine without asking.
-            await downloadCatalogItem(wine11)
+        // Cover the download as well: a second click must not start another provisioning job.
+        isProvisioningSteam = true
+        defer {
+            isProvisioningSteam = false
+            busyMessage = nil
         }
-        guard let engine = InstalledEngine.implicitDefault(in: installedEngines) else {
+        if InstalledEngine.preferredForNewBottle(in: installedEngines) == nil,
+           let entry = catalogEntries.first(where: { $0.id == InstalledEngine.licourWineID }) {
+            await downloadCatalogItem(entry)
+        }
+        guard let engine = InstalledEngine.preferredForNewBottle(in: installedEngines) else {
             lastError = lastError ?? String(localized: "Install or import a WineCX engine first in the Engines tab.")
             selectedSection = .engines
             return
         }
         if engine.effectiveArchitecture == .x86_64, !hasWineRuntime() {
-            lastError = String(localized: "The Wine runtime libraries are missing. Build them with scripts/build-runtime.sh and import them in the Engines tab (Import Wine Runtime…).")
+            await installBundledRuntimeIfNeeded()
+        }
+        if engine.effectiveArchitecture == .x86_64, !hasWineRuntime() {
+            lastError = lastError ?? String(localized: "The Wine runtime libraries are missing. Build them with scripts/build-runtime.sh and import them in the Engines tab (Import Wine Runtime…).")
             selectedSection = .engines
             return
         }
 
-        isProvisioningSteam = true
+        if engine.catalogID == InstalledEngine.licourWineID, engine.effectiveArchitecture == .x86_64,
+           await engineManager.installedD3DMetalURL() == nil {
+            await offerBundledD3DMetal()
+        }
         busyMessage = String(localized: "Provisioning Steam…")
         steamProvisioningStatus = ProvisioningStep.creatingBottle.localizedDescription
-        defer {
-            isProvisioningSteam = false
-            busyMessage = nil
-        }
 
         do {
             let created = try await recipeEngine.provisionBottle(
@@ -337,6 +655,8 @@ public final class LicourAppState {
                 : String(localized: "Steam is ready with DXMT. DirectX 12 is not enabled.")
             lastError = nil
             await refreshRuntimeState()
+            // New Steam bottles follow the chosen game storage mode.
+            await applyGameStorageToSteamBottles(only: [created]).value
         } catch {
             lastError = error.localizedDescription.forDisplay
             steamProvisioningStatus = nil
@@ -365,27 +685,53 @@ public final class LicourAppState {
         }
     }
 
+    // Scope choices to this Licour home. Shortcuts and explicit launch commands
+    // remain pinned to the exact bottle they name.
+    private var preferredPlayBottles: [Int: UUID] = [:]
+
+    private func playKey(_ game: InstalledGame) -> String {
+        "PlayBottle.\(paths.baseDirectory.standardizedFileURL.path).\(game.manifest.appID)"
+    }
+
+    func preferredBottle(for game: InstalledGame) -> UUID? {
+        preferredPlayBottles[game.manifest.appID] ?? UserDefaults.standard.string(forKey: playKey(game)).flatMap(UUID.init(uuidString:))
+    }
+
+    func setPreferredBottle(_ id: UUID?, for game: InstalledGame) {
+        preferredPlayBottles[game.manifest.appID] = id
+        UserDefaults.standard.set(id?.uuidString, forKey: playKey(game))
+    }
+
     @discardableResult
-    public func launchInstalledGame(_ game: InstalledGame, mode: GameLaunchMode = .smartSteamFirst) -> Task<Void, Never>? {
-        gameLaunchGate.start(game.bottleID) { await self.performGameLaunch(game, mode: mode) }
+    public func launchInstalledGame(_ game: InstalledGame, mode: GameLaunchMode = .smartSteamFirst,
+                                    usePreference: Bool = true) -> Task<Void, Never>? {
+        let preferred = usePreference && mode == .smartSteamFirst ? preferredBottle(for: game) : nil
+        guard let target = GameBottleChoice.resolve(game, preferred: preferred, in: installedGames) else {
+            lastError = "Installation unavailable or incomplete. Check Steam or choose another bottle under Play Engine."
+            return nil
+        }
+        return gameLaunchGate.start(target.bottleID) { await self.performGameLaunch(target, mode: mode) }
     }
 
     private func performGameLaunch(_ game: InstalledGame, mode: GameLaunchMode) async {
+        let id = beginHelp(game.manifest.name, game: true)
         do {
             let hasLogin = bottleStatuses
                 .first(where: { $0.bottle.id == game.bottleID })
                 .map { steamService.hasRememberedSteamLogin(in: $0.bottle) } ?? false
 
             let info = try await steamService.launchGame(game, mode: mode, recipeStore: currentRecipeStore())
+            guard helpSession?.id == id else { return }
+            observeLaunch(info, id: id)
             if !hasLogin && mode != .directExecutablePreferred {
-                statusMessage = String(localized: "Opening Steam to launch '\(game.manifest.name)' — sign in in the Steam window (first time only) and the game will open automatically.")
+                statusMessage = String(localized: "Sign in to Steam and check whether '\(game.manifest.name)' opens. See Diagnostics for help.")
             } else {
-                statusMessage = String(localized: "Launching '\(game.manifest.name)' (PID \(String(info.pid))).")
+                statusMessage = String(localized: "Launch requested for '\(game.manifest.name)'. See Diagnostics for help.")
             }
             lastError = nil
             await refreshRuntimeState()
         } catch {
-            lastError = error.localizedDescription.forDisplay
+            helpFailed(error, id: id)
         }
     }
 
@@ -433,7 +779,7 @@ public final class LicourAppState {
                         return
                     }
                     selectedSection = .library
-                    await launchInstalledGame(game)?.value
+                    await launchInstalledGame(game, usePreference: false)?.value
                 } catch {
                     lastError = error.localizedDescription.forDisplay
                 }
@@ -516,22 +862,22 @@ public final class LicourAppState {
         guard !name.isEmpty else { return }
 
         let recipe = bottleRecipes.first { $0.id == selectedRecipeID }
-        let engineID = selectedCreateEngineID.isEmpty ? InstalledEngine.implicitDefault(in: installedEngines)?.id : selectedCreateEngineID
+        let engineID = selectedCreateEngineID.isEmpty ? nil : selectedCreateEngineID
         let customDir = customBottleDirectory
 
         busyMessage = String(localized: "Creating bottle '\(name)'…")
         defer { busyMessage = nil }
 
         do {
+            let engine = try await engineManager.engineForNewBottle(id: engineID)
             let bottle = try await bottleManager.createBottle(
                 name: name,
                 customDirectory: customDir,
                 recipe: recipe,
-                engineID: engineID
+                engineID: engine?.id
             )
 
-            if initializePrefixOnCreate,
-               let engine = installedEngines.first(where: { $0.id == engineID }) ?? InstalledEngine.implicitDefault(in: installedEngines) {
+            if initializePrefixOnCreate, let engine {
                 busyMessage = String(localized: "Initializing prefix (wineboot -u)…")
                 try await recipeEngine.initializePrefix(bottle: bottle, engine: engine)
             }
@@ -574,7 +920,7 @@ public final class LicourAppState {
         }
     }
 
-    public func chooseAndRunExecutable(in bottle: Bottle) async {
+    public func chooseAndRunExecutable(in bottle: Bottle, showHelp: Bool = false) async {
         guard let exeURL = pickFileOrDirectory(
             prompt: String(localized: "Run in Bottle"),
             allowDirectories: false,
@@ -583,24 +929,32 @@ public final class LicourAppState {
             return
         }
 
+        let id = beginHelp(exeURL.lastPathComponent, game: false)
+        if showHelp { selectedSection = .diagnostics }
         do {
-            let engine = try await steamService.resolveEngine(for: bottle)
-            let d3dmetalURL = await engineManager.installedD3DMetalURL()
-            let info = try await supervisor.launch(
-                LaunchRequest(
-                    bottle: bottle,
-                    engine: engine,
-                    executable: exeURL.path,
-                    workingDirectory: exeURL.deletingLastPathComponent(),
-                    d3dmetalLayerURL: d3dmetalURL
-                )
-            )
+            let engine = try await standaloneEngine(bottle)
+            let request = LaunchRequest(bottle: bottle, engine: engine, executable: exeURL.path,
+                workingDirectory: exeURL.deletingLastPathComponent(),
+                d3dmetalLayerURL: await engineManager.installedD3DMetalURL())
+            let key = try await executableKey(request)
+            guard var session = helpSession, session.id == id else { return }
+            session.request = request
+            session.key = key
+            session.saved = try CompatibilityStore(paths: paths).load(key)
+            if let saved = session.saved {
+                // A previously confirmed adjustment counts as tried, never stack it.
+                let action = reserve(saved == .tryDXMT ? .graphics : .sync, in: &session)
+                session.applied = action
+            }
+            helpSession = session
+            let launch = session.applied.flatMap { request.applying($0) } ?? request
+            let info = try await supervisor.launch(launch)
+            guard helpSession?.id == id else { return }
+            observeLaunch(info, id: id)
             statusMessage = String(localized: "Running \(exeURL.lastPathComponent) (PID \(String(info.pid))).")
             lastError = nil
             await refreshRuntimeState()
-        } catch {
-            lastError = error.localizedDescription.forDisplay
-        }
+        } catch { helpFailed(error, id: id) }
     }
 
     public func repairBottlePrefix(_ bottle: Bottle) async {
@@ -659,7 +1013,7 @@ public final class LicourAppState {
         do {
             if entry.category == .dxmt {
                 let targetID = selectedDXMTTargetEngineID.isEmpty
-                    ? (InstalledEngine.implicitDefault(in: installedEngines)?.id ?? "")
+                    ? (InstalledEngine.preferredForNewBottle(in: installedEngines)?.id ?? "")
                     : selectedDXMTTargetEngineID
                 guard !targetID.isEmpty else {
                     lastError = String(localized: "Install or import a WineCX engine before installing DXMT.")
@@ -747,17 +1101,68 @@ public final class LicourAppState {
         }
     }
 
-    /// D3DMetal only comes from Apple: open the Game Porting Toolkit page so the user can accept
-    /// Apple's licence and download it, then import the downloaded disk image.
+    public var bundledD3DMetal: URL? {
+        guard #available(macOS 27, *), let url = Bundle.main.resourceURL?.appendingPathComponent("D3DMetal"),
+              FileManager.default.fileExists(atPath: url.appendingPathComponent("License.rtf").path) else { return nil }
+        return url
+    }
+
+    /// Read the bundled terms locally. Never accept on behalf of the user.
+    public func offerBundledD3DMetal() async {
+        guard let url = bundledD3DMetal, d3dmetalPath == nil,
+              let license = try? NSAttributedString(url: url.appendingPathComponent("License.rtf"),
+                                                    options: [.documentType: NSAttributedString.DocumentType.rtf],
+                                                    documentAttributes: nil), license.length > 0 else { return }
+        let alert = NSAlert()
+        alert.messageText = "Enable DirectX 12 for game evaluation?"
+        alert.informativeText = "Apple licenses D3DMetal only for developing, testing or evaluating games on Apple hardware. If you agree, Licour will install it locally and test it for new x86_64 Steam bottles. Otherwise, use DXMT (DirectX 11)."
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: 190))
+        let text = NSTextView(frame: scroll.bounds)
+        text.isEditable = false
+        text.textStorage?.setAttributedString(license)
+        text.textColor = .textColor
+        text.isVerticallyResizable = true
+        text.textContainer?.widthTracksTextView = true
+        scroll.hasVerticalScroller = true
+        scroll.documentView = text
+        alert.accessoryView = scroll
+        alert.addButton(withTitle: "Use DXMT")
+        alert.addButton(withTitle: "Agree and Enable D3DMetal")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        busyMessage = "Installing D3DMetal…"
+        defer { busyMessage = nil }
+        do {
+            d3dmetalPath = try await engineManager.installBundledD3DMetal(from: url)
+        } catch {
+            let warning = NSAlert(error: error)
+            warning.informativeText = "D3DMetal was not installed. Existing files were preserved. DXMT remains available."
+            warning.runModal()
+        }
+    }
+
+    /// Manual import remains available for other toolkit versions.
     public func openGamePortingToolkitDownload() {
         NSWorkspace.shared.open(URL(string: "https://developer.apple.com/games/game-porting-toolkit/")!)
     }
 
+    /// Licour.app ships its own runtime (built by scripts/build-runtime.sh, LGPL sources alongside it)
+    /// so a fresh Mac never needs a manual import.
+    public func installBundledRuntimeIfNeeded() async {
+        guard !hasWineRuntime(),
+              let bundled = Bundle.main.resourceURL?.appendingPathComponent("Runtime/licour-runtime-x86_64-1", isDirectory: true),
+              FileManager.default.fileExists(atPath: bundled.path) else { return }
+        busyMessage = String(localized: "Installing Wine runtime…")
+        defer { busyMessage = nil }
+        do {
+            _ = try await engineManager.importRuntime(from: bundled)
+            await refreshRuntimeState()
+        } catch {
+            lastError = error.localizedDescription.forDisplay
+        }
+    }
+
     public func importWineRuntimeViaPanel() async {
-        guard let sourceURL = pickFileOrDirectory(
-            prompt: String(localized: "Select the Licour Runtime Folder"),
-            allowDirectories: true
-        ) else {
+        guard let sourceURL = pickDirectory(prompt: String(localized: "Select Extracted Runtime Folder")) else {
             return
         }
         busyMessage = String(localized: "Importing Wine runtime…")

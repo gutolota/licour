@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 /// Errors thrown by `SteamIntegrationService`.
 public enum SteamIntegrationError: Error, LocalizedError, Sendable {
@@ -54,16 +55,19 @@ public actor SteamIntegrationService {
     public let bottleManager: BottleManager
     public let supervisor: WineProcessSupervisor
     public let libraryScanner: SteamLibraryScanner
-    private var launchingPrefixes: Set<String> = []
     private var preparedDisplays: [String: DisplaySettings] = [:]
 
-    private struct DisplaySettings: Equatable {
+    private let backingScale: @MainActor @Sendable () -> Double
+
+    struct DisplaySettings: Equatable {
         let retina: Bool
         let compensate: Bool
 
-        init(_ configuration: BottleConfiguration) {
+        init(_ configuration: BottleConfiguration, backingScale: Double) {
             retina = configuration.retinaMode
-            compensate = retina && configuration.retinaDPICompensation
+            // macOS backing is 1x or 2x, including scaled HiDPI modes. At 1x
+            // release only our own override and restore the bottle's prior DPI.
+            compensate = retina && configuration.retinaDPICompensation && backingScale == 2
         }
     }
 
@@ -72,8 +76,12 @@ public actor SteamIntegrationService {
         engineManager: EngineManager? = nil,
         bottleManager: BottleManager? = nil,
         supervisor: WineProcessSupervisor? = nil,
-        libraryScanner: SteamLibraryScanner = SteamLibraryScanner()
+        libraryScanner: SteamLibraryScanner = SteamLibraryScanner(),
+        backingScale: @escaping @MainActor @Sendable () -> Double = {
+            Double((NSScreen.main ?? NSScreen.screens.first)?.backingScaleFactor ?? 1)
+        }
     ) {
+        self.backingScale = backingScale
         self.paths = paths
         self.engineManager = engineManager ?? EngineManager(paths: paths)
         self.bottleManager = bottleManager ?? BottleManager(paths: paths)
@@ -150,24 +158,10 @@ public actor SteamIntegrationService {
     }
 
     public func resolveEngine(for bottle: Bottle) async throws -> InstalledEngine {
-        let engine = try await resolveConfiguredEngine(for: bottle)
+        let engine = try await engineManager.launchEngine(for: bottle)
         // Steam's CEF helper needs --in-process-gpu for the overlay to render (CrossOver parity).
         _ = try? SteamWebHelperPatch.apply(wineBinaryURL: engine.wineBinaryURL)
         return engine
-    }
-
-    private func resolveConfiguredEngine(for bottle: Bottle) async throws -> InstalledEngine {
-        if let engineID = bottle.configuration.engineID,
-           let configured = try await engineManager.engine(id: engineID) {
-            return configured
-        }
-        if let fallback = InstalledEngine.implicitDefault(
-            in: try await engineManager.listEngines(),
-            architecture: bottle.configuration.effectiveEngineArchitecture
-        ) {
-            return fallback
-        }
-        throw SteamIntegrationError.noEngineAvailable(bottle)
     }
 
     /// Launches `steam.exe` inside `bottle` with configured Steam stability flags and optional recipe overrides.
@@ -185,16 +179,18 @@ public actor SteamIntegrationService {
         _ = try await launchLayer(for: gameRecipe)
         let resolvedEngine: InstalledEngine
         if let engine {
+            try bottle.validateEngineArchitecture(engine.effectiveArchitecture)
             resolvedEngine = engine
         } else {
             resolvedEngine = try await resolveEngine(for: bottle)
         }
 
-        let prefix = try reserveDisplayLaunch(bottle)
-        defer { launchingPrefixes.remove(prefix) }
-        try await prepareDisplay(bottle: bottle, engine: resolvedEngine, prefix: prefix, useRosetta: useRosetta)
-        return try await launchPreparedSteam(in: bottle, engine: resolvedEngine, extraArguments: extraArguments,
-                                             gameRecipe: gameRecipe, useRosetta: useRosetta)
+        let prefix = WineProcessSupervisor.prefixKey(bottle.path)
+        return try await supervisor.withIdlePrefixes([bottle]) {
+            try await prepareDisplay(bottle: bottle, engine: resolvedEngine, prefix: prefix, useRosetta: useRosetta)
+            return try await launchPreparedSteam(in: bottle, engine: resolvedEngine, extraArguments: extraArguments,
+                                                 gameRecipe: gameRecipe, useRosetta: useRosetta)
+        }
     }
 
     private func launchPreparedSteam(
@@ -206,19 +202,20 @@ public actor SteamIntegrationService {
         let steamExe = steamExecutableURL(in: bottle)
         let baseArgs = bottle.configuration.steamOptions?.effectiveLaunchArguments
             ?? []
-        return try await supervisor.launch(
-            LaunchRequest(
-                bottle: bottle,
-                engine: engine,
-                executable: steamExe.path,
-                arguments: baseArgs + extraArguments,
-                gameRecipe: gameRecipe,
-                workingDirectory: steamExe.deletingLastPathComponent(),
-                useRosetta: useRosetta,
-                isSteamClient: true,
-                d3dmetalLayerURL: d3dmetalURL
-            )
+        let request = LaunchRequest(
+            bottle: bottle,
+            engine: engine,
+            executable: steamExe.path,
+            arguments: baseArgs + extraArguments,
+            gameRecipe: gameRecipe,
+            workingDirectory: steamExe.deletingLastPathComponent(),
+            useRosetta: useRosetta,
+            isSteamClient: true,
+            d3dmetalLayerURL: d3dmetalURL
         )
+        return try await supervisor.withInternalMaintenance(bottle: bottle) {
+            try await supervisor.launch(request)
+        }
     }
 
     /// Opens Steam's uninstall confirmation in the game's own bottle. Licour leaves files untouched.
@@ -247,8 +244,8 @@ public actor SteamIntegrationService {
         let effectiveRecipe = game.appliedRecipe ?? (try? recipeStore?.gameRecipe(forSteamAppID: game.manifest.appID))
         let d3dmetalURL = try await launchLayer(for: effectiveRecipe)
         let engine = try await resolveEngine(for: bottle)
-        let prefix = try reserveDisplayLaunch(bottle)
-        defer { launchingPrefixes.remove(prefix) }
+        let prefix = WineProcessSupervisor.prefixKey(bottle.path)
+        return try await supervisor.withIdlePrefixes([bottle]) {
         try await prepareDisplay(bottle: bottle, engine: engine, prefix: prefix, useRosetta: useRosetta) {
             if let effectiveRecipe {
                 // A game started by Steam IPC cannot inherit per-launch WINEDLLOVERRIDES.
@@ -272,19 +269,10 @@ public actor SteamIntegrationService {
 
             if steamReady, let exeURL = GameLibraryService().resolvePrimaryExecutable(for: game) {
                 ensureSteamAppIDFile(appID: game.manifest.appID, in: exeURL.deletingLastPathComponent())
-                return try await supervisor.launch(
-                    LaunchRequest(
-                        bottle: bottle,
-                        engine: engine,
-                        executable: exeURL.path,
-                        arguments: (effectiveRecipe?.launchArguments ?? []) + extraArguments,
-                        gameRecipe: effectiveRecipe,
-                        workingDirectory: exeURL.deletingLastPathComponent(),
-                        useRosetta: useRosetta,
-                        isSteamClient: false,
-                        extraEnvironment: steamEnv,
-                        d3dmetalLayerURL: d3dmetalURL
-                    )
+                return try await launchDirectGameExecutable(
+                    exeURL, bottle: bottle, engine: engine, effectiveRecipe: effectiveRecipe,
+                    extraArguments: extraArguments, useRosetta: useRosetta, steamEnv: steamEnv,
+                    d3dmetalURL: d3dmetalURL
                 )
             }
 
@@ -313,19 +301,10 @@ public actor SteamIntegrationService {
                     )
                 }
 
-                return try await supervisor.launch(
-                    LaunchRequest(
-                        bottle: bottle,
-                        engine: engine,
-                        executable: exeURL.path,
-                        arguments: (effectiveRecipe?.launchArguments ?? []) + extraArguments,
-                        gameRecipe: effectiveRecipe,
-                        workingDirectory: exeURL.deletingLastPathComponent(),
-                        useRosetta: useRosetta,
-                        isSteamClient: false,
-                        extraEnvironment: steamEnv,
-                        d3dmetalLayerURL: d3dmetalURL
-                    )
+                return try await launchDirectGameExecutable(
+                    exeURL, bottle: bottle, engine: engine, effectiveRecipe: effectiveRecipe,
+                    extraArguments: extraArguments, useRosetta: useRosetta, steamEnv: steamEnv,
+                    d3dmetalURL: d3dmetalURL
                 )
             }
 
@@ -352,32 +331,130 @@ public actor SteamIntegrationService {
                 useRosetta: useRosetta
             )
         }
+        }
     }
 
-    private func reserveDisplayLaunch(_ bottle: Bottle) throws -> String {
-        let prefix = bottle.path.resolvingSymlinksInPath().path
-        guard launchingPrefixes.insert(prefix).inserted else { throw BottleManagerError.bottleBusy(bottle.path) }
-        return prefix
+    private func launchDirectGameExecutable(
+        _ exeURL: URL,
+        bottle: Bottle,
+        engine: InstalledEngine,
+        effectiveRecipe: GameRecipe?,
+        extraArguments: [String],
+        useRosetta: Bool,
+        steamEnv: [String: String],
+        d3dmetalURL: URL?
+    ) async throws -> ManagedProcessInfo {
+        let request = LaunchRequest(
+            bottle: bottle,
+            engine: engine,
+            executable: exeURL.path,
+            arguments: (effectiveRecipe?.launchArguments ?? []) + extraArguments,
+            gameRecipe: effectiveRecipe,
+            workingDirectory: exeURL.deletingLastPathComponent(),
+            useRosetta: useRosetta,
+            isSteamClient: false,
+            extraEnvironment: steamEnv,
+            d3dmetalLayerURL: d3dmetalURL
+        )
+        return try await supervisor.withInternalMaintenance(bottle: bottle) {
+            try await supervisor.launch(request)
+        }
+    }
+
+    public func withIdleBottles<T: Sendable>(
+        _ source: Bottle, _ target: Bottle, operation: @Sendable () async throws -> T
+    ) async throws -> T {
+        // Reserve before the first suspension; unwind the source even if the target is busy.
+        return try await supervisor.withIdlePrefixes([source, target]) {
+            try await ensureIdle([source, target])
+            try Task.checkCancellation()
+            return try await operation()
+        }
+    }
+
+    /// Single-bottle variant of `withIdleBottles`: fails closed while Steam or a game may be running.
+    public func withIdleBottle<T: Sendable>(
+        _ bottle: Bottle, operation: @Sendable () async throws -> T
+    ) async throws -> T {
+        return try await supervisor.withIdlePrefixes([bottle]) {
+            try await ensureIdle([bottle])
+            try Task.checkCancellation()
+            return try await operation()
+        }
+    }
+
+    /// Steam library shared by all bottles in `.shared` mode.
+    public nonisolated var sharedSteamLibraryURL: URL { paths.sharedSteamLibraryDirectory }
+
+    /// Registers (`.shared`) or unregisters (`.isolated`) the Licour shared Steam library in `bottle`.
+    /// Never moves or deletes game files; idempotent; refuses while the bottle is in use.
+    public func applyGameStorage(_ mode: GameStorageMode, to bottle: Bottle) async throws {
+        let shared = sharedSteamLibraryURL
+        let vdf = bottle.defaultSteamDirectoryURL
+            .appendingPathComponent("steamapps", isDirectory: true)
+            .appendingPathComponent("libraryfolders.vdf", isDirectory: false)
+        try await withIdleBottle(bottle) {
+            let fm = FileManager.default
+            let current = fm.fileExists(atPath: vdf.path) ? try String(contentsOf: vdf, encoding: .utf8) : nil
+            let updated: String?
+            switch mode {
+            case .shared:
+                try fm.createDirectory(at: shared.appendingPathComponent("steamapps", isDirectory: true),
+                                       withIntermediateDirectories: true)
+                updated = try LibraryFoldersEditor.adding(shared, label: "Licour Shared", to: current, bottleURL: bottle.path)
+            case .isolated:
+                updated = try current.flatMap { try LibraryFoldersEditor.removing(shared, from: $0, bottleURL: bottle.path) }
+            }
+            if let updated { try LibraryFoldersEditor.write(updated, to: vdf) }
+        }
+    }
+
+    private func ensureIdle(_ bottles: [Bottle]) async throws {
+        let statuses = try await bottleManager.listBottleStatuses()
+        for bottle in bottles {
+            guard let status = statuses.first(where: { $0.bottle.id == bottle.id }),
+                  status.isAccessibleOnDisk, status.bottle.path == bottle.path,
+                  status.bottle.configuration == bottle.configuration else {
+                throw BottleManagerError.bottleNotFound(bottle.id.uuidString)
+            }
+            guard isSteamInstalled(in: bottle) else { throw SteamIntegrationError.steamNotInstalled(bottle) }
+            // Do not patch the engine or silently substitute a missing pinned engine.
+            let engine = try await engineManager.launchEngine(for: bottle)
+            guard engine.effectiveArchitecture == bottle.configuration.effectiveEngineArchitecture,
+                  FileManager.default.isExecutableFile(atPath: engine.wineBinaryURL.path) else {
+                throw SteamIntegrationError.noEngineAvailable(bottle)
+            }
+            let registry = RetinaRegistry(bottle: bottle, engine: engine, supervisor: supervisor, useRosetta: false)
+            guard await supervisor.runningProcesses(forBottle: bottle.id).isEmpty,
+                  try await supervisor.withInternalMaintenance(bottle: bottle, operation: { try await registry.waitForIdle(seconds: 4) }) else {
+                throw BottleManagerError.bottleBusy(bottle.path)
+            }
+        }
     }
 
     private func prepareDisplay(
         bottle: Bottle, engine: InstalledEngine, prefix: String, useRosetta: Bool,
         coldRegistryWork: () async -> Void = {}
     ) async throws {
-        let display = DisplaySettings(bottle.configuration)
+        let display = DisplaySettings(bottle.configuration, backingScale: await backingScale())
         let registry = RetinaRegistry(bottle: bottle, engine: engine, supervisor: supervisor, useRosetta: useRosetta)
         let managed = await supervisor.runningProcesses(forBottle: bottle.id)
         // Wine normally keeps an idle server alive for three seconds (e.g. after provisioning).
-        let idle = managed.isEmpty ? try await registry.waitForIdle(seconds: 4) : false
+        let idle = managed.isEmpty
+            ? try await supervisor.withInternalMaintenance(bottle: bottle, operation: { try await registry.waitForIdle(seconds: 4) }) : false
         if !idle {
             guard preparedDisplays[prefix] == display else { throw RetinaScaleError.restartSession }
             return
         }
         preparedDisplays.removeValue(forKey: prefix)
         let scale = RetinaScale(snapshotURL: bottle.path.appendingPathComponent(".licour-retina-dpi-\(bottle.id.uuidString).json"))
-        try await scale.prepare(enabled: display.compensate, read: registry.readDPI, apply: registry.applyDPI)
+        try await supervisor.withInternalMaintenance(bottle: bottle) { () async throws -> Void in
+            try await scale.prepare(enabled: display.compensate, read: registry.readDPI, apply: registry.applyDPI)
+        }
         await coldRegistryWork()
-        try await registry.write(RetinaMode.regArguments(enabled: display.retina))
+        try await supervisor.withInternalMaintenance(bottle: bottle) { () async throws -> Void in
+            try await registry.write(RetinaMode.regArguments(enabled: display.retina))
+        }
         // The helpers briefly start Wine. Let that session exit naturally before launching Steam.
         guard try await registry.waitForIdle(seconds: 8) else { throw RetinaScaleError.restartSession }
         preparedDisplays[prefix] = display
@@ -491,7 +568,7 @@ public actor SteamIntegrationService {
         )
     }
 
-    /// Non-destructively registers an external macOS Steam folder (e.g., Sikarugir or external SSD)
+    /// Non-destructively registers an external Windows Steam library (e.g., Sikarugir or external SSD)
     /// into `libraryfolders.vdf` of `bottle` using a `Z:` Windows path.
     public nonisolated func linkExternalSteamLibrary(_ externalSteamRootURL: URL, in bottle: Bottle) throws {
         let fm = FileManager.default
@@ -501,53 +578,12 @@ public actor SteamIntegrationService {
             throw SteamIntegrationError.invalidSteamLibrary(resolvedExternal)
         }
 
-        let bottleSteamapps = bottle.defaultSteamDirectoryURL.appendingPathComponent("steamapps", isDirectory: true)
-        try fm.createDirectory(at: bottleSteamapps, withIntermediateDirectories: true)
-        let libraryVDF = bottleSteamapps.appendingPathComponent("libraryfolders.vdf", isDirectory: false)
-
-        var entries: [(windowsPath: String, label: String)] = []
-        if fm.fileExists(atPath: libraryVDF.path),
-           let content = try? String(contentsOf: libraryVDF, encoding: .utf8),
-           let parsed = try? VDFParser().parse(content) {
-            let container = parsed[caseInsensitive: "libraryfolders"] ?? parsed
-            if let dict = container.dictionaryValue {
-                for key in dict.keys.sorted(by: { (Int($0) ?? Int.max) < (Int($1) ?? Int.max) }) {
-                    guard Int(key) != nil, let node = dict[key] else { continue }
-                    if let path = node.stringValue {
-                        entries.append((path, ""))
-                    } else if let path = node[caseInsensitive: "path"]?.stringValue {
-                        let label = node[caseInsensitive: "label"]?.stringValue ?? ""
-                        entries.append((path, label))
-                    }
-                }
-            }
+        let libraryVDF = bottle.defaultSteamDirectoryURL
+            .appendingPathComponent("steamapps", isDirectory: true)
+            .appendingPathComponent("libraryfolders.vdf", isDirectory: false)
+        let current = fm.fileExists(atPath: libraryVDF.path) ? try String(contentsOf: libraryVDF, encoding: .utf8) : nil
+        if let updated = try LibraryFoldersEditor.adding(resolvedExternal, label: "Licour Linked", to: current, bottleURL: bottle.path) {
+            try LibraryFoldersEditor.write(updated, to: libraryVDF)
         }
-
-        if entries.isEmpty {
-            entries.append(("C:\\\\Program Files (x86)\\\\Steam", ""))
-        }
-
-        let alreadyMapped = entries.contains {
-            SteamLibraryScanner.mapWindowsPath($0.windowsPath, inBottle: bottle.path).standardizedFileURL == resolvedExternal
-        }
-        if !alreadyMapped {
-            let escapedMacPath = resolvedExternal.path.replacingOccurrences(of: "/", with: "\\\\")
-            entries.append(("Z:\(escapedMacPath)", "Licour Linked"))
-        }
-
-        var lines: [String] = ["\"libraryfolders\"", "{"]
-        for (idx, item) in entries.enumerated() {
-            let escapedWinPath = item.windowsPath.contains("\\\\")
-                ? item.windowsPath
-                : item.windowsPath.replacingOccurrences(of: "\\", with: "\\\\")
-            lines.append("\t\"\(idx)\"")
-            lines.append("\t{")
-            lines.append("\t\t\"path\"\t\t\"\(escapedWinPath)\"")
-            lines.append("\t\t\"label\"\t\t\"\(item.label)\"")
-            lines.append("\t}")
-        }
-        lines.append("}")
-        let output = lines.joined(separator: "\n") + "\n"
-        try output.write(to: libraryVDF, atomically: true, encoding: .utf8)
     }
 }

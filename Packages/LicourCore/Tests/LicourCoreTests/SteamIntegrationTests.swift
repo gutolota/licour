@@ -161,6 +161,12 @@ struct SteamIntegrationTests {
         }
         let layer = try await engines.importD3DMetal(from: source)
         #expect(try await provision("Imported").configuration.graphicsBackend == .d3dmetal)
+        var arm = engine
+        arm.architecture = .arm64
+        let fex = try await provisioner.provisionBottle(from: steam, bottleName: "FEX", engine: arm,
+                                                       localInstallerURL: installer, useRosetta: false)
+        #expect(fex.configuration.graphicsBackend == .dxmt)
+        #expect(!fm.fileExists(atPath: fex.path.appendingPathComponent(".d3d12-probe").path))
         try fm.removeItem(at: layer.appendingPathComponent(unixModule))
         #expect(try await provision("Incomplete").configuration.graphicsBackend == .dxmt)
         #expect(try Data(contentsOf: metadata) == original)
@@ -463,7 +469,8 @@ struct SteamIntegrationTests {
             paths: paths,
             engineManager: engineManager,
             bottleManager: bottleManager,
-            supervisor: supervisor
+            supervisor: supervisor,
+            backingScale: { 2 }
         )
 
         let engine = try await makeFakeWineEngine(in: tempRoot, engineManager: engineManager)
@@ -471,7 +478,7 @@ struct SteamIntegrationTests {
         let steamRecipe = try #require(try recipeStore.bottleRecipe(id: "steam"))
 
         var bottle = try await bottleManager.createBottle(name: "Smart Steam", recipe: steamRecipe, engineID: engine.id)
-        bottle.configuration.retinaDPICompensation = true
+        #expect(bottle.configuration.retinaDPICompensation)
         bottle = try await bottleManager.updateBottle(bottle)
         try fm.createDirectory(at: bottle.defaultSteamDirectoryURL, withIntermediateDirectories: true)
         try Data("STEAM".utf8).write(to: steamService.steamExecutableURL(in: bottle))
