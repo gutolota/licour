@@ -43,6 +43,8 @@ public final class LicourAppState {
     public var installedEngines: [InstalledEngine] = []
     public var detectedEngines: [InstalledEngine] = []
     public var d3dmetalPath: URL?
+    /// Licour's own x86_64 Wine runtime (scripts/build-runtime.sh), if imported.
+    public var wineRuntime: InstalledRuntime?
     public var bottleStatuses: [BottleStatus] = []
     public var installedGames: [InstalledGame] = []
     public var runningProcesses: [ManagedProcessInfo] = []
@@ -174,7 +176,7 @@ public final class LicourAppState {
     // MARK: - Refresh & Log Streaming
 
     public func refreshDiagnostics() {
-        doctorReport = SystemDoctor().run()
+        doctorReport = SystemDoctor().run(engines: installedEngines, paths: engineManager.paths)
     }
 
     public func loadRecipes() {
@@ -197,9 +199,8 @@ public final class LicourAppState {
     }
 
     public func refreshRuntimeState() async {
-        // Keep Sikarugir engines working even if the Sikarugir app is removed later.
-        _ = try? await engineManager.importSikarugirRuntime()
         do {
+            wineRuntime = await engineManager.installedRuntime()
             installedEngines = try await engineManager.listEngines()
             detectedEngines = await engineManager.detectLocalEngines()
             d3dmetalPath = await engineManager.installedD3DMetalURL()
@@ -294,7 +295,7 @@ public final class LicourAppState {
             return
         }
         if installedEngines.isEmpty, let wine11 = catalogEntries.first(where: { $0.id == "wine-sikarugir-11" }) {
-            // Fresh Mac: fetch the recommended engine and its runtime without asking.
+            // Fresh Mac: fetch the recommended engine without asking.
             await downloadCatalogItem(wine11)
         }
         guard let engine = InstalledEngine.implicitDefault(in: installedEngines) else {
@@ -302,17 +303,10 @@ public final class LicourAppState {
             selectedSection = .engines
             return
         }
-        do {
-            busyMessage = String(localized: "Preparing Wine runtime…")
-            try await engineManager.ensureSikarugirRuntime()
-        } catch {
-            busyMessage = nil
-            lastError = String(localized: "Could not download the Wine runtime libraries. \(error.localizedDescription.forDisplay)")
+        if engine.effectiveArchitecture == .x86_64, !hasWineRuntime() {
+            lastError = String(localized: "The Wine runtime libraries are missing. Build them with scripts/build-runtime.sh and import them in the Engines tab (Import Wine Runtime…).")
+            selectedSection = .engines
             return
-        }
-
-        if d3dmetalPath == nil, shouldOfferD3DMetalDownload() {
-            await downloadD3DMetal()
         }
 
         isProvisioningSteam = true
@@ -745,54 +739,42 @@ public final class LicourAppState {
         }
     }
 
-    private static let d3dmetalDeclinedKey = "LicourD3DMetalDownloadDeclined"
-
-    /// Asks once whether to download Apple's D3DMetal; the answer is remembered.
-    private func shouldOfferD3DMetalDownload() -> Bool {
-        guard !UserDefaults.standard.bool(forKey: Self.d3dmetalDeclinedKey) else { return false }
-        let accepted = confirmD3DMetalLicense()
-        if !accepted { UserDefaults.standard.set(true, forKey: Self.d3dmetalDeclinedKey) }
-        return accepted
-    }
-
-    private func confirmD3DMetalLicense() -> Bool {
-        let source = D3DMetalDownloadSource.sikarugirTemplate
-        while true {
-            let alert = NSAlert()
-            alert.messageText = String(localized: "Enable DirectX 12 (Apple D3DMetal)?")
-            alert.informativeText = String(localized: "Licour can download Apple's D3DMetal \(source.version) (about 90 MB, from the Sikarugir project) so DirectX 12 games can run. It is licensed by Apple for non-commercial use, under Apple's license. Licour tests DirectX 12 after installing and falls back to DXMT if the test fails.")
-            alert.addButton(withTitle: String(localized: "Accept License and Download"))
-            alert.addButton(withTitle: String(localized: "Use DXMT Only"))
-            alert.addButton(withTitle: String(localized: "View License"))
-            switch alert.runModal() {
-            case .alertFirstButtonReturn: return true
-            case .alertThirdButtonReturn: NSWorkspace.shared.open(source.licenseURL)
-            default: return false
-            }
+    /// Licour's own runtime, or the Sikarugir Template copy an older Licour left behind.
+    private func hasWineRuntime() -> Bool {
+        if wineRuntime != nil { return true }
+        return engineManager.paths.legacySikarugirTemplateApps().contains {
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/Frameworks/libinotify.0.dylib").path)
         }
     }
 
-    /// Downloads the pinned D3DMetal layer. Used by one-click Steam and the Engines tab.
-    public func downloadD3DMetal(askFirst: Bool = false) async {
-        if askFirst {
-            guard confirmD3DMetalLicense() else { return }
-            UserDefaults.standard.removeObject(forKey: Self.d3dmetalDeclinedKey)
+    /// D3DMetal only comes from Apple: open the Game Porting Toolkit page so the user can accept
+    /// Apple's licence and download it, then import the downloaded disk image.
+    public func openGamePortingToolkitDownload() {
+        NSWorkspace.shared.open(URL(string: "https://developer.apple.com/games/game-porting-toolkit/")!)
+    }
+
+    public func importWineRuntimeViaPanel() async {
+        guard let sourceURL = pickFileOrDirectory(
+            prompt: String(localized: "Select the Licour Runtime Folder"),
+            allowDirectories: true
+        ) else {
+            return
         }
-        busyMessage = String(localized: "Downloading D3DMetal…")
+        busyMessage = String(localized: "Importing Wine runtime…")
         defer { busyMessage = nil }
         do {
-            let dest = try await engineManager.installD3DMetal()
-            d3dmetalPath = dest
-            statusMessage = String(localized: "D3DMetal installed to \(dest.displayPath).")
+            let runtime = try await engineManager.importRuntime(from: sourceURL)
+            statusMessage = String(localized: "Wine runtime \(runtime.manifest.version) installed to \(runtime.directory.displayPath).")
             lastError = nil
+            await refreshRuntimeState()
         } catch {
-            lastError = String(localized: "D3DMetal download failed; Steam will use DXMT. \(error.localizedDescription.forDisplay)")
+            lastError = error.localizedDescription.forDisplay
         }
     }
 
     public func importD3DMetalViaPanel() async {
         guard let sourceURL = pickFileOrDirectory(
-            prompt: String(localized: "Select D3DMetal.framework or GPTK Folder"),
+            prompt: String(localized: "Select the Game Porting Toolkit Disk Image or Folder"),
             allowDirectories: true
         ) else {
             return

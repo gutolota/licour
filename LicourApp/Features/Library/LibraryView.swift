@@ -99,7 +99,7 @@ struct LibraryView: View {
     private var steamBackendExplanation: String {
         appState.d3dmetalPath != nil
             ? String(localized: "New Steam bottles use D3DMetal (DirectX 12) if the DirectX 12 test passes; otherwise DXMT.")
-            : String(localized: "One-click Steam offers to download D3DMetal for DirectX 12. Without it, Steam uses DXMT.")
+            : String(localized: "For DirectX 12, import D3DMetal from Apple's Game Porting Toolkit in the Engines tab. Without it, Steam uses DXMT.")
     }
 
     @ViewBuilder

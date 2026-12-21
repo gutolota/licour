@@ -186,15 +186,35 @@ struct EnginesView: View {
                         }
                         .buttonStyle(.bordered)
                     } else {
-                        Button("Download D3DMetal…") {
-                            Task { await appState.downloadD3DMetal(askFirst: true) }
+                        Button("Get GPTK from Apple…") {
+                            appState.openGamePortingToolkitDownload()
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                         Button("Import D3DMetal / GPTK…") {
                             Task { await appState.importD3DMetalViaPanel() }
                         }
                         .buttonStyle(.bordered)
                     }
+                }
+
+                Divider()
+
+                HStack {
+                    LabeledContent("Wine runtime (x86_64)", value: appState.wineRuntime.map {
+                        String(localized: "Licour runtime \($0.manifest.version)")
+                    } ?? String(localized: "Not installed"))
+                    Spacer()
+                    if let runtime = appState.wineRuntime {
+                        Button("Show in Finder") {
+                            appState.revealInFinder(runtime.directory)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    Button("Import Wine Runtime…") {
+                        Task { await appState.importWineRuntimeViaPanel() }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(appState.isBusy)
                 }
 
                 Divider()
