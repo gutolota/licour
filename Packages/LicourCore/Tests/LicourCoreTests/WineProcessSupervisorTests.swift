@@ -167,4 +167,51 @@ struct WineProcessSupervisorTests {
         let info = try await supervisor.launch(LaunchRequest(bottle: bottle, engine: fx.engine(nil), executable: "x", useRosetta: false))
         _ = await supervisor.waitForExit(processID: info.id, timeoutSeconds: 5)
     }
+
+    /// Must match `licour-recompiler/tools/arm64_env.py` (the Gate 25 mirror): WINEPREFIX,
+    /// WINEDEBUG=-all, GRAPHICS_BACKEND=dxmt, WINEMSYNC from the bottle's sync mode, no FEX_*,
+    /// no DYLD_*, no x86 DXMT/Sikarugir layers, and nothing WINE* inherited from the caller.
+    @Test
+    func arm64EnvironmentMatchesLabMirror() throws {
+        let fx = try Fixture()
+        defer { fx.cleanup() }
+        let supervisor = WineProcessSupervisor(paths: fx.paths)
+        let bottle = try fx.bottle()
+        let inherited = ["PATH": "/usr/bin:/bin", "HOME": "/Users/x", "FEX_DISKCACHE": "0", "WINEDEBUG": "+all",
+                         "WINEDLLOVERRIDES": "x=d", "WINEESYNC": "1", "DYLD_FALLBACK_LIBRARY_PATH": "/opt/sikarugir/Frameworks",
+                         "SikarugirAppWine11": "1", "WINEDLLPATH_DXMT": "/x86/dxmt", "LICOUR_HOME": "/tmp/lh"]
+        let env = supervisor.buildEnvironment(
+            for: LaunchRequest(bottle: bottle, engine: fx.engine(.arm64), executable: "x", useRosetta: false),
+            inheriting: inherited)
+
+        #expect(env["GRAPHICS_BACKEND"] == "dxmt")
+        #expect(env["WINEDEBUG"] == "-all")
+        #expect(env["WINEPREFIX"] == bottle.path.path)
+        #expect(env["WINEMSYNC"] == "1")
+        #expect(env["WINEDLLPATH_DXMT"] == nil)
+        #expect(env["DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN"] == nil)
+        #expect(env["SikarugirAppWine11"] == nil)
+        #expect(env["HOME"] == "/Users/x")
+        #expect(env.keys.allSatisfy { !$0.hasPrefix("FEX_") && !$0.hasPrefix("DYLD_") && !$0.hasPrefix("LICOUR_") })
+        let wineKeys = Set(env.keys.filter { $0.hasPrefix("WINE") })
+        #expect(wineKeys == ["WINEPREFIX", "WINEDEBUG", "WINEMSYNC"])
+
+        // Sync mode still follows the bottle (pending the msync smoke, Tarefa 1.2).
+        var noSync = bottle
+        noSync.configuration.syncMode = .none
+        let envNoSync = supervisor.buildEnvironment(
+            for: LaunchRequest(bottle: noSync, engine: fx.engine(.arm64), executable: "x", useRosetta: false),
+            inheriting: inherited)
+        #expect(envNoSync["WINEMSYNC"] == nil)
+        #expect(envNoSync["WINEESYNC"] == nil)
+
+        // No regression for x86_64 engines: no GRAPHICS_BACKEND, WINEDEBUG left to the caller.
+        let x86 = supervisor.buildEnvironment(
+            for: LaunchRequest(bottle: bottle, engine: fx.engine(nil), executable: "x", useRosetta: false),
+            inheriting: inherited)
+        #expect(x86["GRAPHICS_BACKEND"] == nil)
+        #expect(x86["WINEDEBUG"] == "+all")
+        #expect(x86["WINEMSYNC"] == "1")
+        #expect(x86["FEX_DISKCACHE"] == nil)
+    }
 }

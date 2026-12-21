@@ -52,9 +52,19 @@ public actor WineProcessSupervisor {
 
     // MARK: - Environment & Launch
 
+    /// Variables inherited from Licour's own process that never reach an arm64 engine. Keeps the
+    /// arm64 environment identical to the Gate 25 lab mirror (`licour-recompiler/tools/arm64_env.py`).
+    static let arm64DroppedInheritedPrefixes = ["FEX_", "WINE", "DYLD_", "SikarugirApp", "LICOUR_"]
+
     /// Builds the full process environment for a `LaunchRequest` (pure helper).
-    public nonisolated func buildEnvironment(for request: LaunchRequest) -> [String: String] {
-        var env = ProcessInfo.processInfo.environment
+    public nonisolated func buildEnvironment(
+        for request: LaunchRequest,
+        inheriting inherited: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [String: String] {
+        let isARM64 = request.engine.effectiveArchitecture == .arm64
+        // FEX settings are left at the engine's defaults; never leak the caller's FEX_* overrides.
+        let dropped = isARM64 ? Self.arm64DroppedInheritedPrefixes : ["FEX_"]
+        var env = inherited.filter { key, _ in !dropped.contains { key.hasPrefix($0) } }
         env["WINEPREFIX"] = request.bottle.path.path
 
         let existingPath = env["PATH"] ?? "/usr/bin:/bin"
@@ -63,7 +73,7 @@ public actor WineProcessSupervisor {
         var fallbackLibs: [String] = []
         let fm = FileManager.default
         let effectiveBackend = request.gameRecipe?.graphicsBackend ?? request.bottle.configuration.graphicsBackend
-        if effectiveBackend == .d3dmetal, let d3dmetalURL = request.d3dmetalLayerURL {
+        if effectiveBackend == .d3dmetal, !isARM64, let d3dmetalURL = request.d3dmetalLayerURL {
             let externalSubdir = d3dmetalURL.appendingPathComponent("external", isDirectory: true)
             if fm.fileExists(atPath: externalSubdir.path) {
                 fallbackLibs.append(externalSubdir.path)
@@ -119,7 +129,8 @@ public actor WineProcessSupervisor {
         if let existingDyld = env["DYLD_FALLBACK_LIBRARY_PATH"], !existingDyld.isEmpty {
             fallbackLibs.append(existingDyld)
         }
-        if !fallbackLibs.isEmpty {
+        // The arm64 engine resolves its own libraries (rpaths); the x86_64 runtime dirs above must not reach it.
+        if !fallbackLibs.isEmpty, !isARM64 {
             env["DYLD_FALLBACK_LIBRARY_PATH"] = fallbackLibs.joined(separator: ":")
         }
 
@@ -130,12 +141,17 @@ public actor WineProcessSupervisor {
             .appendingPathComponent("version", isDirectory: false)
         let isSikarugirEngine = ((try? String(contentsOf: versionFile, encoding: .utf8)) ?? "")
             .lowercased().contains("sikarugir")
-        if isSikarugirEngine {
+        if isSikarugirEngine, !isARM64 {
             env["SikarugirAppWine11"] = "1"
         }
 
-        // DXMT is injected per launch as a separate layer, never copied over the engine.
-        if effectiveBackend == .dxmt, let dxmtDir = resolveDXMTDirectory(for: request.engine, isSikarugirEngine: isSikarugirEngine) {
+        if isARM64 {
+            // MetalSharp-Wine selects its bundled ARM64EC DXMT (Mullion) itself; launch() rejects other backends.
+            if effectiveBackend == .dxmt { env["GRAPHICS_BACKEND"] = "dxmt" }
+            // Same as the lab mirror; a bottle's own WINEDEBUG (environmentVariables) still wins below.
+            env["WINEDEBUG"] = "-all"
+        } else if effectiveBackend == .dxmt, let dxmtDir = resolveDXMTDirectory(for: request.engine, isSikarugirEngine: isSikarugirEngine) {
+            // DXMT is injected per launch as a separate layer, never copied over the engine.
             env["WINEDLLPATH_DXMT"] = dxmtDir.path
             // Lets a swapchain target a window owned by another process (Steam's CEF GPU process).
             env["DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN"] = "1"
