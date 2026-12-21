@@ -112,4 +112,59 @@ struct WineProcessSupervisorTests {
         _ = await supervisor.terminateProcess(id: steamProc.id, force: true)
         _ = await supervisor.waitForExit(processID: steamProc.id, timeoutSeconds: 5)
     }
+
+    /// Temporary Licour data dir, an engine with a fake `bin/wine` script and a bottle on disk.
+    private struct Fixture {
+        let root: URL
+        let paths: LicourPaths
+        let engineRoot: URL
+        let wine: URL
+
+        init() throws {
+            let fm = FileManager.default
+            root = fm.temporaryDirectory.appendingPathComponent("licour-arch-env-\(UUID().uuidString)", isDirectory: true)
+            paths = LicourPaths(baseDirectory: root.appendingPathComponent("LicourData", isDirectory: true))
+            engineRoot = root.appendingPathComponent("Engine", isDirectory: true)
+            let bin = engineRoot.appendingPathComponent("bin", isDirectory: true)
+            try fm.createDirectory(at: engineRoot.appendingPathComponent("lib/wine/aarch64-windows"), withIntermediateDirectories: true)
+            try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+            wine = bin.appendingPathComponent("wine")
+            try "#!/bin/sh\nexit 0\n".write(to: wine, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wine.path)
+        }
+
+        func engine(_ architecture: EngineArchitecture?) -> InstalledEngine {
+            InstalledEngine(id: "fake-\(architecture?.rawValue ?? "legacy")", name: "Fake", version: "1", kind: .wineUpstream,
+                            source: .localImport, rootURL: engineRoot, wineBinaryURL: wine, architecture: architecture)
+        }
+
+        func bottle(_ configuration: BottleConfiguration = BottleConfiguration()) throws -> Bottle {
+            let path = root.appendingPathComponent("Bottle", isDirectory: true)
+            try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+            return Bottle(name: "B", path: path, configuration: configuration)
+        }
+
+        func cleanup() { try? FileManager.default.removeItem(at: root) }
+    }
+
+    @Test
+    func arm64EngineRejectsNonDXMTBackends() async throws {
+        let fx = try Fixture()
+        defer { fx.cleanup() }
+        let supervisor = WineProcessSupervisor(paths: fx.paths)
+        let bottle = try fx.bottle(BottleConfiguration(graphicsBackend: .d3dmetal))
+        await #expect(throws: WineProcessSupervisorError.self) {
+            _ = try await supervisor.launch(LaunchRequest(bottle: bottle, engine: fx.engine(.arm64), executable: "x", useRosetta: false))
+        }
+        do {
+            _ = try await supervisor.launch(LaunchRequest(bottle: bottle, engine: fx.engine(.arm64), executable: "x", useRosetta: false))
+            Issue.record("expected unsupportedBackend")
+        } catch WineProcessSupervisorError.unsupportedBackend(let backend, let arch) {
+            #expect(backend == .d3dmetal)
+            #expect(arch == .arm64)
+        }
+        // x86_64 engines keep accepting D3DMetal.
+        let info = try await supervisor.launch(LaunchRequest(bottle: bottle, engine: fx.engine(nil), executable: "x", useRosetta: false))
+        _ = await supervisor.waitForExit(processID: info.id, timeoutSeconds: 5)
+    }
 }

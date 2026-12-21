@@ -7,6 +7,7 @@ public enum WineProcessSupervisorError: Error, LocalizedError, Sendable {
     case bottleDirectoryMissing(URL)
     case rosettaUnavailable
     case launchFailed(String)
+    case unsupportedBackend(GraphicsBackend, EngineArchitecture)
 
     public var errorDescription: String? {
         switch self {
@@ -18,6 +19,8 @@ public enum WineProcessSupervisorError: Error, LocalizedError, Sendable {
             return "Rosetta 2 (/usr/bin/arch) is unavailable on this Mac."
         case .launchFailed(let details):
             return "Failed to start Wine process: \(details)"
+        case .unsupportedBackend(let backend, let arch):
+            return "\(backend.displayName) is not available on \(arch.displayName) engines. Use DXMT."
         }
     }
 }
@@ -192,6 +195,10 @@ public actor WineProcessSupervisor {
         }
         guard fm.fileExists(atPath: request.bottle.path.path) else {
             throw WineProcessSupervisorError.bottleDirectoryMissing(request.bottle.path)
+        }
+        let backend = request.gameRecipe?.graphicsBackend ?? request.bottle.configuration.graphicsBackend
+        if request.engine.effectiveArchitecture == .arm64, backend != .dxmt {
+            throw WineProcessSupervisorError.unsupportedBackend(backend, .arm64)
         }
 
         let process = Process()
