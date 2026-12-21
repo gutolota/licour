@@ -144,6 +144,17 @@ licour steam games                                         # detected games and 
 licour steam launch 3241660                                # e.g. R.E.P.O.
 ```
 
+### Experimental: native arm64 engine (MetalSharp-Wine 16.0 + FEX)
+
+Instead of x86-64 Wine under Rosetta 2, a **new** bottle can use [MetalSharp-Wine](https://github.com/metalsharp/MetalSharp-Wine) 16.0: arm64 Wine that runs x86-64 Windows code through [FEX](https://github.com/FEX-Emu/FEX) and draws Direct3D through Mullion (DXMT). It is opt-in, DXMT only, and requires macOS 27. Existing x86-64 bottles cannot switch to it; Steam must be installed in the new bottle.
+
+```bash
+licour engine download metalsharp-wine-16-arm64 --path Recipes   # prints authors, licence and source first
+licour bottle create "Steam arm64" --engine <arm64-engine-id>
+```
+
+MetalSharp-Wine is **AGPL-3.0**, by the MetalSharp project and contributors; Wine (LGPL-2.1-or-later), FEX (MIT) and Mullion/DXMT (LGPL-2.1-or-later) keep their own licences. Licour downloads the unmodified upstream `v16.0` release, checks its pinned SHA-256, and never bundles it. Source for that release: <https://github.com/metalsharp/MetalSharp-Wine/tree/v16.0>. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## CLI reference
 
 ```text
@@ -244,10 +255,11 @@ Issues and pull requests are welcome. Please keep changes focused, run `swift te
 
 ## Third-party software and trademarks
 
-Licour is released under the [MIT License](LICENSE). It **does not include or redistribute third-party binaries**. Engines, layers and installers are downloaded by the user from official sources, or imported from local copies:
+Licour is released under the [MIT License](LICENSE). It **does not include or redistribute third-party binaries**. Engines, layers and installers are downloaded by the user from official sources, or imported from local copies. Authors, licences and sources of every component are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md):
 
 - **Wine / WineCX** (LGPL-2.1-or-later): builds from [Sikarugir-App/Engines](https://github.com/Sikarugir-App/Engines) and [Gcenx/macOS_Wine_builds](https://github.com/Gcenx/macOS_Wine_builds).
-- **DXMT** ([3Shain/dxmt](https://github.com/3Shain/dxmt)) and **DXVK**: each is subject to its own license.
+- **DXMT** ([3Shain/dxmt](https://github.com/3Shain/dxmt), LGPL-2.1-or-later, Feifan He for CodeWeavers) and **DXVK** (zlib): each is subject to its own license.
+- **MetalSharp-Wine 16.0** (experimental arm64 engine, AGPL-3.0, [source at v16.0](https://github.com/metalsharp/MetalSharp-Wine/tree/v16.0)) with **FEX** (MIT, FEX-Emu) and **Mullion/DXMT** (LGPL-2.1-or-later): downloaded unmodified from the upstream release.
 - **D3DMetal / Game Porting Toolkit**: Apple software under Apple's license terms. Licour does not bundle it. After the user accepts Apple's license, Licour can download it from the Sikarugir Template release; it can also import a local copy. Apple's license allows non-commercial distribution only.
 - **Steam**: the installer is downloaded from Valve's official CDN at install time.
 
