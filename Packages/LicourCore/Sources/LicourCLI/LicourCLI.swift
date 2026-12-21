@@ -1,7 +1,7 @@
 import Foundation
 import LicourCore
 
-private let licourVersion = "0.3.0"
+private let licourVersion = "0.3.1"
 
 @main
 struct LicourCLIMain {

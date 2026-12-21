@@ -184,9 +184,9 @@ public actor WineProcessSupervisor {
             env["WINEDLLPATH_DXMT"] = resolveDXMTDirectory(for: request.engine, isSikarugirEngine: isSikarugirEngine)?.path
             env["DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN"] = "1"
         }
-        // CX 26.3 without Vulkan can overflow wine_dbg_output on dyld's long library search
-        // error during wineboot. Silence only that channel, preserving other diagnostics.
-        if request.engine.isLicourWine {
+        // x86_64 engines without Vulkan can overflow wine_dbg_output on dyld's long library search
+        // error and then crash (e.g. D3DMetal on Sikarugir Wine 11). Silence only that channel.
+        if !isARM64 {
             let debug = env["WINEDEBUG"] ?? ""
             if !debug.hasSuffix("-vulkan") {
                 env["WINEDEBUG"] = debug.isEmpty ? "-vulkan" : debug + ",-vulkan"

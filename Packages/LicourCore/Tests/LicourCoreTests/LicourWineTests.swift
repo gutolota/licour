@@ -25,6 +25,14 @@ import Testing
         #expect(env["WINEDEBUG"] == "-vulkan")
         let custom = WineProcessSupervisor().buildEnvironment(for: request, inheriting: ["WINEDEBUG": "+msync"])
         #expect(custom["WINEDEBUG"] == "+msync,-vulkan")
+        // Existing Sikarugir bottles crash the same way once D3DMetal lengthens the dyld search path.
+        let sikarugir = engine("wine-11-sikarugir", nil, .x86_64)
+        var bottle = Bottle(name: "old", path: root)
+        bottle.configuration.graphicsBackend = .d3dmetal
+        let legacy = LaunchRequest(bottle: bottle, engine: sikarugir, executable: "steam.exe")
+        #expect(WineProcessSupervisor().buildEnvironment(for: legacy, inheriting: [:])["WINEDEBUG"] == "-vulkan")
+        let arm64 = LaunchRequest(bottle: Bottle(name: "arm", path: root), engine: arm, executable: "cmd")
+        #expect(WineProcessSupervisor().buildEnvironment(for: arm64, inheriting: [:])["WINEDEBUG"] == "-all")
     }
 
     @Test func privateLayerMustBeCompleteAndExplicitLayerWins() throws {

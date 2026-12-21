@@ -313,12 +313,13 @@ struct WineProcessSupervisorTests {
         #expect(envNoSync["WINEMSYNC"] == nil)
         #expect(envNoSync["WINEESYNC"] == nil)
 
-        // No regression for x86_64 engines: no GRAPHICS_BACKEND, WINEDEBUG left to the caller.
+        // No regression for x86_64 engines: no GRAPHICS_BACKEND; the caller's WINEDEBUG stays, minus the
+        // vulkan channel whose long dyld message can overflow Wine's debug buffer.
         let x86 = supervisor.buildEnvironment(
             for: LaunchRequest(bottle: bottle, engine: fx.engine(nil), executable: "x", useRosetta: false),
             inheriting: inherited)
         #expect(x86["GRAPHICS_BACKEND"] == nil)
-        #expect(x86["WINEDEBUG"] == "+all")
+        #expect(x86["WINEDEBUG"] == "+all,-vulkan")
         #expect(x86["WINEMSYNC"] == "1")
         #expect(x86["FEX_DISKCACHE"] == nil)
     }
