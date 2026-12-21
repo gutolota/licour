@@ -21,6 +21,40 @@ struct EngineArchitectureTests {
         #expect(back.effectiveArchitecture == .arm64)
     }
 
+    /// arm64 is opt-in: name sorting puts "MetalSharp-Wine" before "Wine 11", so every
+    /// implicit default must skip arm64 engines unless the bottle itself is arm64.
+    @Test
+    func implicitDefaultEngineIsNeverArm64ForX86() async throws {
+        func engine(_ id: String, _ name: String, _ version: String, _ arch: EngineArchitecture?) -> InstalledEngine {
+            InstalledEngine(id: id, name: name, version: version, kind: .wineCX, source: .localImport,
+                            rootURL: URL(fileURLWithPath: "/tmp/\(id)"), wineBinaryURL: URL(fileURLWithPath: "/tmp/\(id)/bin/wine"),
+                            architecture: arch)
+        }
+        let ms = engine("ms", "MetalSharp-Wine 16.0", "16.0", .arm64)
+        let cx = engine("cx", "WineCX", "24.0", nil)
+        let w11 = engine("w11", "Wine 11", "wine-11.0", .x86_64)
+        #expect(InstalledEngine.implicitDefault(in: [ms, cx, w11])?.id == "w11")
+        #expect(InstalledEngine.implicitDefault(in: [ms, cx])?.id == "cx")
+        #expect(InstalledEngine.implicitDefault(in: [ms]) == nil)
+        #expect(InstalledEngine.implicitDefault(in: [ms, cx], architecture: .arm64)?.id == "ms")
+
+        // Steam's fallback for a bottle without engineID follows the bottle's architecture.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("licour-default-engine-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = LicourPaths(baseDirectory: root)
+        let engines = EngineManager(paths: paths)
+        for (name, header) in [("MetalSharp-Wine", Self.arm64Header), ("WineCX", Self.x86Header)] {
+            let bin = root.appendingPathComponent("src/\(name)/bin")
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            try Data(header).write(to: bin.appendingPathComponent("wine"))
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appendingPathComponent("wine").path)
+            _ = try await engines.importEngine(from: bin.deletingLastPathComponent(), name: name, version: "1")
+        }
+        let bottle = Bottle(name: "B", path: root.appendingPathComponent("b"))
+        let resolved = try await SteamIntegrationService(paths: paths, engineManager: engines).resolveEngine(for: bottle)
+        #expect(resolved.name == "WineCX")
+    }
+
     static let arm64Header: [UInt8] = [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00, 0x00, 0x01]
     static let x86Header: [UInt8] = [0xcf, 0xfa, 0xed, 0xfe, 0x07, 0x00, 0x00, 0x01]
 

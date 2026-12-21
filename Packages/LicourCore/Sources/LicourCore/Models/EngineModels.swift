@@ -130,6 +130,16 @@ public struct InstalledEngine: Codable, Sendable, Equatable, Identifiable {
     /// Engines saved before 0.3.0 have no architecture and are x86_64.
     public var effectiveArchitecture: EngineArchitecture { architecture ?? .x86_64 }
 
+    /// Engine used when none was chosen explicitly: same architecture only (arm64 is opt-in),
+    /// preferring Wine 11 like the app's defaults, then the first by name.
+    public static func implicitDefault(
+        in engines: [InstalledEngine],
+        architecture: EngineArchitecture = .x86_64
+    ) -> InstalledEngine? {
+        let candidates = engines.filter { $0.effectiveArchitecture == architecture }
+        return candidates.first { $0.version.contains("11") } ?? candidates.first
+    }
+
     /// Directory containing `wine` / `wineserver` binaries.
     public var binDirectoryURL: URL {
         wineBinaryURL.deletingLastPathComponent()

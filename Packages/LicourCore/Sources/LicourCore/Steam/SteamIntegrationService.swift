@@ -161,7 +161,10 @@ public actor SteamIntegrationService {
            let configured = try await engineManager.engine(id: engineID) {
             return configured
         }
-        if let fallback = try await engineManager.listEngines().first {
+        if let fallback = InstalledEngine.implicitDefault(
+            in: try await engineManager.listEngines(),
+            architecture: bottle.configuration.effectiveEngineArchitecture
+        ) {
             return fallback
         }
         throw SteamIntegrationError.noEngineAvailable(bottle)
