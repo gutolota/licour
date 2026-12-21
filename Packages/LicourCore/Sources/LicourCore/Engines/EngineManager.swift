@@ -231,7 +231,8 @@ public actor EngineManager {
                 rootURL: resolved.rootURL,
                 wineBinaryURL: resolved.wineBinaryURL,
                 supportsDXMT: hasDXMT,
-                supportsD3DMetal: false
+                supportsD3DMetal: false,
+                architecture: MachOArchitecture.detectEngine(wineBinary: resolved.wineBinaryURL)
             )
 
             var engines = try listEngines()

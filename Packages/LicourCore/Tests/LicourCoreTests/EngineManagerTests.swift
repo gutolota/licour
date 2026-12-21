@@ -179,6 +179,33 @@ struct EngineManagerTests {
     }
 
     @Test
+    func importRecordsEngineArchitectureFromMachOHeader() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("licour-arch-import-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+        let manager = EngineManager(paths: LicourPaths(baseDirectory: tempRoot.appendingPathComponent("LicourData", isDirectory: true)))
+
+        func makeEngine(_ name: String, wine: Data) throws -> URL {
+            let bin = tempRoot.appendingPathComponent("\(name)/bin", isDirectory: true)
+            try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+            let wineURL = bin.appendingPathComponent("wine")
+            try wine.write(to: wineURL)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wineURL.path)
+            return bin.deletingLastPathComponent()
+        }
+
+        let arm = try makeEngine("ms", wine: Data(EngineArchitectureTests.arm64Header))
+        let armEngine = try await manager.importEngine(from: arm, name: "MS", version: "16.0", kind: .wineUpstream)
+        #expect(armEngine.architecture == .arm64)
+        #expect(try await manager.engine(id: armEngine.id)?.architecture == .arm64)
+
+        let script = try makeEngine("sh", wine: Data("#!/bin/sh\necho fake-wine\n".utf8))
+        let scriptEngine = try await manager.importEngine(from: script, name: "SH", version: "1", kind: .wineUpstream)
+        #expect(scriptEngine.architecture == nil)
+        #expect(scriptEngine.effectiveArchitecture == .x86_64)
+    }
+
+    @Test
     func importsEngineDirectoryAndTarGzArchiveAndInstallsDXMTAndD3DMetal() async throws {
         let fm = FileManager.default
         let tempRoot = fm.temporaryDirectory.appendingPathComponent("licour-engine-tests-\(UUID().uuidString)", isDirectory: true)
