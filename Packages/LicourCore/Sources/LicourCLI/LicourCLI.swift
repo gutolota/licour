@@ -25,7 +25,7 @@ struct LicourCLIMain {
             print("licour \(licourVersion)")
             return 0
         case "doctor":
-            return runDoctor(args: rest)
+            return await runDoctor(args: rest)
         case "recipes":
             return runRecipes(args: rest)
         case "steam":
@@ -120,8 +120,9 @@ struct LicourCLIMain {
 
     // MARK: - Doctor
 
-    private static func runDoctor(args: [String]) -> Int32 {
-        let report = SystemDoctor().run()
+    private static func runDoctor(args: [String]) async -> Int32 {
+        let engines = (try? await EngineManager().listEngines()) ?? []
+        let report = SystemDoctor().run(engines: engines)
         if args.contains("--json") {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -266,7 +267,8 @@ struct LicourCLIMain {
                 if let engineID = optionValue("--engine", in: subArgs) {
                     selectedEngine = try await engineManager.engine(id: engineID)
                 } else {
-                    selectedEngine = try await engineManager.listEngines().first
+                    // arm64 engines are opt-in: only used when passed with --engine.
+                    selectedEngine = InstalledEngine.implicitDefault(in: try await engineManager.listEngines())
                 }
                 guard let engine = selectedEngine else {
                     fputs("Error: no engine installed. Run `licour engine download` or `licour engine import` first.\n", stderr)
@@ -480,7 +482,7 @@ struct LicourCLIMain {
                 print("Installed engines (\(engines.count)):")
                 for eng in engines {
                     let dxmtTag = eng.supportsDXMT ? "DXMT:\(eng.dxmtVersion ?? "yes")" : "DXMT:no"
-                    print("  - \(eng.id) | \(eng.name) (\(eng.version)) [\(eng.kind.rawValue), \(dxmtTag)] -> \(eng.wineBinaryURL.path)")
+                    print("  - \(eng.id) | \(eng.name) (\(eng.version)) [\(eng.effectiveArchitecture.rawValue), \(eng.kind.rawValue), \(dxmtTag)] -> \(eng.wineBinaryURL.path)")
                 }
                 return 0
 
@@ -493,7 +495,8 @@ struct LicourCLIMain {
                 print("Engine catalog (\(catalog.entries.count)):")
                 for entry in catalog.entries {
                     let repoText = entry.githubRepo ?? entry.downloadURL?.absoluteString ?? "-"
-                    print("  - \(entry.id) | \(entry.name) [\(entry.category.rawValue)] -> \(repoText)")
+                    let licenseText = entry.license.map { ", licence \($0)" } ?? ""
+                    print("  - \(entry.id) | \(entry.name) [\(entry.category.rawValue)\(licenseText)] -> \(repoText)")
                 }
                 return 0
 
@@ -589,6 +592,11 @@ struct LicourCLIMain {
                     )
                     print("DXMT downloaded and installed into engine '\(updated.id)'.")
                     return 0
+                }
+                if let notice = entry.licenseNotice {
+                    // Credit the authors and state the licence before anything is downloaded.
+                    print(notice)
+                    print("")
                 }
                 let installed = try await manager.downloadAndInstall(entry: entry, catalogStore: store)
                 print("Engine downloaded and installed: \(installed.id) -> \(installed.wineBinaryURL.path)")
@@ -758,7 +766,10 @@ struct LicourCLIMain {
             if let engineID {
                 selectedEngine = try await engineManager.engine(id: engineID)
             } else {
-                selectedEngine = try await engineManager.listEngines().first
+                selectedEngine = InstalledEngine.implicitDefault(
+                    in: try await engineManager.listEngines(),
+                    architecture: bottle.configuration.effectiveEngineArchitecture
+                )
             }
 
             guard let engine = selectedEngine else {
