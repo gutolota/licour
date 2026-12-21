@@ -37,36 +37,6 @@ struct EngineManagerTests {
         #expect(try Data(contentsOf: layer.appendingPathComponent(modules[0])) == Data(modules[0].utf8))
     }
 
-    @Test
-    func downloadsPinnedArchiveAndInstallsOnlyItsD3DMetalLayer() async throws {
-        let fm = FileManager.default
-        let temp = fm.temporaryDirectory.appendingPathComponent("licour-d3d-download-\(UUID().uuidString)")
-        defer { try? fm.removeItem(at: temp) }
-        let inner = "Template.app/Contents/SharedSupport/renderer/d3dmetal"
-        try SteamIntegrationTests.writeFakeD3DMetalRenderer(at: temp.appendingPathComponent("src/\(inner)"))
-        try Data("dxmt".utf8).write(to: temp.appendingPathComponent("src/Template.app/Contents/other.dll"))
-        let archive = temp.appendingPathComponent("Template.tar.xz")
-        let tar = Process()
-        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        tar.arguments = ["-cJf", archive.path, "-C", temp.appendingPathComponent("src").path, "Template.app"]
-        try tar.run()
-        tar.waitUntilExit()
-        let manager = EngineManager(paths: LicourPaths(baseDirectory: temp.appendingPathComponent("data")))
-        let sha = try await manager.computeSHA256Hex(fileURL: archive)
-        func source(_ digest: String) -> D3DMetalDownloadSource {
-            D3DMetalDownloadSource(url: archive, sha256: digest, archivePath: inner, version: "test",
-                                   licenseURL: URL(string: "https://example.invalid/License.pdf")!)
-        }
-
-        await #expect(throws: EngineManagerError.self) { try await manager.installD3DMetal(from: source(String(repeating: "0", count: 64))) }
-        #expect(await manager.installedD3DMetalURL() == nil)
-
-        let layer = try await manager.installD3DMetal(from: source(sha))
-        #expect(await manager.installedD3DMetalURL() == layer)
-        #expect(fm.fileExists(atPath: layer.appendingPathComponent("License.rtf").path))
-        #expect(!fm.fileExists(atPath: layer.appendingPathComponent("other.dll").path))
-    }
-
     /// Opt-in hardware test: `LICOUR_REAL_D3D12_DATA=<Licour data dir with an engine and D3DMetal>`.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["LICOUR_REAL_D3D12_DATA"] != nil))
     func realDirectX12ProbePassesOnlyWithD3DMetalLayer() async throws {
@@ -85,87 +55,6 @@ struct EngineManagerTests {
         let empty = data.appendingPathComponent("empty-layer-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
         #expect(!(await D3D12Probe.run(in: bottle, engine: engine, layer: empty, supervisor: supervisor)))
-    }
-
-    @Test
-    func importsSikarugirRuntimeSoEnginesSurviveRemovingSikarugir() async throws {
-        let fm = FileManager.default
-        let temp = fm.temporaryDirectory.appendingPathComponent("licour-sik-runtime-\(UUID().uuidString)")
-        defer { try? fm.removeItem(at: temp) }
-        let source = temp.appendingPathComponent("Sikarugir/Template")
-        let app = source.appendingPathComponent("Template-1.0.27.app/Contents")
-        for file in ["Frameworks/libgnutls.30.dylib", "SharedSupport/renderer/dxmt/wine/x86_64-windows/d3d11.dll",
-                     "SharedSupport/renderer/dxvk/wine/x86_64-windows/d3d11.dll", "MacOS/Template"] {
-            let url = app.appendingPathComponent(file)
-            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(file.utf8).write(to: url)
-        }
-        let paths = LicourPaths(baseDirectory: temp.appendingPathComponent("data"))
-        let manager = EngineManager(paths: paths)
-
-        #expect(try await manager.importSikarugirRuntime(from: source) == ["Template-1.0.27.app"])
-        #expect(try await manager.importSikarugirRuntime(from: source).isEmpty)
-        try fm.removeItem(at: temp.appendingPathComponent("Sikarugir"))
-
-        let copied = paths.sikarugirRuntimeDirectory.appendingPathComponent("Template-1.0.27.app/Contents")
-        #expect(fm.fileExists(atPath: copied.appendingPathComponent("Frameworks/libgnutls.30.dylib").path))
-        #expect(!fm.fileExists(atPath: copied.appendingPathComponent("SharedSupport/renderer/dxvk").path))
-        #expect(!fm.fileExists(atPath: copied.appendingPathComponent("MacOS").path))
-        #expect(paths.sikarugirTemplateApps(extraRoots: []).map(\.lastPathComponent) == ["Template-1.0.27.app"])
-
-        let engine = InstalledEngine(id: "sik", name: "Sik", version: "11", kind: .wineCX, source: .localImport,
-                                     rootURL: temp, wineBinaryURL: temp.appendingPathComponent("bin/wine"))
-        let supervisor = WineProcessSupervisor(paths: paths)
-        #expect(supervisor.resolveDXMTDirectory(for: engine, isSikarugirEngine: true)?.standardizedFileURL.path
-            == copied.appendingPathComponent("SharedSupport/renderer/dxmt/wine").standardizedFileURL.path)
-    }
-
-    @Test
-    func ensuresRuntimeFromPinnedArchiveWithoutAnySikarugirInstall() async throws {
-        let fm = FileManager.default
-        let temp = fm.temporaryDirectory.appendingPathComponent("licour-runtime-dl-\(UUID().uuidString)")
-        defer { try? fm.removeItem(at: temp) }
-        let app = "Template-9.app"
-        for file in ["Frameworks/libgnutls.30.dylib", "SharedSupport/renderer/dxmt/wine/x86_64-windows/d3d11.dll",
-                     "SharedSupport/renderer/d3dmetal/external/libd3dshared.dylib", "MacOS/Template"] {
-            let url = temp.appendingPathComponent("src/\(app)/Contents/\(file)")
-            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(file.utf8).write(to: url)
-        }
-        let archive = temp.appendingPathComponent("Template.tar.xz")
-        let tar = Process()
-        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        tar.arguments = ["-cJf", archive.path, "-C", temp.appendingPathComponent("src").path, app]
-        try tar.run()
-        tar.waitUntilExit()
-        let paths = LicourPaths(baseDirectory: temp.appendingPathComponent("data"))
-        let manager = EngineManager(paths: paths)
-        let source = D3DMetalDownloadSource(url: archive, sha256: try await manager.computeSHA256Hex(fileURL: archive),
-                                            archivePath: "\(app)/Contents/SharedSupport/renderer/d3dmetal", version: "t",
-                                            licenseURL: URL(string: "https://example.invalid")!)
-        let noLocal = temp.appendingPathComponent("no-sikarugir")
-
-        try await manager.ensureSikarugirRuntime(source: source, localTemplateRoot: noLocal)
-
-        let copied = paths.sikarugirRuntimeDirectory.appendingPathComponent("\(app)/Contents")
-        #expect(fm.fileExists(atPath: copied.appendingPathComponent("Frameworks/libgnutls.30.dylib").path))
-        #expect(fm.fileExists(atPath: copied.appendingPathComponent("SharedSupport/renderer/dxmt/wine/x86_64-windows/d3d11.dll").path))
-        // Apple's D3DMetal is never installed without the user's license acceptance.
-        #expect(!fm.fileExists(atPath: copied.appendingPathComponent("SharedSupport/renderer/d3dmetal").path))
-        #expect(await manager.installedD3DMetalURL() == nil)
-        // Second call is a no-op even if the archive is gone.
-        try fm.removeItem(at: archive)
-        try await manager.ensureSikarugirRuntime(source: source, localTemplateRoot: noLocal)
-    }
-
-    @Test
-    func pinnedSikarugirSourceMatchesReleasedTemplate() {
-        let source = D3DMetalDownloadSource.sikarugirTemplate
-        #expect(source.url.host == "github.com")
-        #expect(source.sha256.count == 64)
-        #expect(source.archivePath.hasSuffix("/renderer/d3dmetal"))
-        #expect(D3D12Probe.executable.count == 1024)
-        #expect(D3D12Probe.executable.prefix(2) == Data("MZ".utf8))
     }
 
     @Test

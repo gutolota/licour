@@ -49,16 +49,42 @@ public struct DoctorReport: Codable, Sendable, Equatable {
 public struct SystemDoctor: Sendable {
     public init() {}
 
-    /// `engines`: installed engines; each arm64 engine gets a FEX check.
-    public func run(engines: [InstalledEngine] = []) -> DoctorReport {
-        let checks = [
+    /// `engines`: installed engines; each arm64 engine gets a FEX check, and x86_64 engines get a
+    /// check of the Wine runtime libraries in `paths`.
+    public func run(engines: [InstalledEngine] = [], paths: LicourPaths = LicourPaths()) -> DoctorReport {
+        var checks = [
             checkArchitecture(),
             checkMacOSVersion(),
             checkRosetta2(),
             checkRequiredTools(),
             checkLocalCompatibilityLayers()
         ] + engines.filter { $0.effectiveArchitecture == .arm64 }.map(checkFEX)
+        if engines.contains(where: { $0.effectiveArchitecture == .x86_64 }) {
+            checks.append(checkWineRuntime(paths: paths))
+        }
         return DoctorReport(checks: checks)
+    }
+
+    /// x86_64 engines need libinotify, FreeType, GnuTLS and SDL2 from Licour's own runtime.
+    func checkWineRuntime(paths: LicourPaths) -> DoctorCheckResult {
+        let title = "Wine runtime (x86_64)"
+        if let runtime = EngineManager.installedRuntime(paths: paths) {
+            let parts = runtime.manifest.components.map { "\($0.name) \($0.version)" }.joined(separator: ", ")
+            return DoctorCheckResult(id: "wine-runtime", title: title, status: .pass,
+                                     summary: "Licour runtime \(runtime.manifest.version): \(parts) (\(runtime.directory.path))")
+        }
+        let remediation = "Build it with scripts/build-runtime.sh, then: licour engine import-runtime build/runtime/licour-runtime-x86_64-<version>"
+        let legacy = paths.legacySikarugirTemplateApps()
+            .map { $0.appendingPathComponent("Contents/Frameworks/libinotify.0.dylib") }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+        if let legacy {
+            return DoctorCheckResult(id: "wine-runtime", title: title, status: .warning,
+                                     summary: "Using the Sikarugir Template copy left by Licour 0.2.x (\(legacy.deletingLastPathComponent().path)); it is no longer updated.",
+                                     remediation: remediation)
+        }
+        return DoctorCheckResult(id: "wine-runtime", title: title, status: .fail,
+                                 summary: "No runtime libraries: wineserver cannot start without libinotify (\(paths.runtimeDirectory.path)).",
+                                 remediation: remediation)
     }
 
     /// arm64 engines run x86-64 Windows code through FEX's ARM64EC module.

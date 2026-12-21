@@ -104,25 +104,18 @@ public actor WineProcessSupervisor {
             }
         }
 
-        // Engine and runtime framework libraries (libgnutls, libfreetype, SDL2, MoltenVK, etc.)
+        // Engine libraries, then Licour's own runtime (libinotify, FreeType, GnuTLS, SDL2 built by
+        // scripts/build-runtime.sh), then the Sikarugir Template copy an older Licour may have left.
         let candidateLibDirs: [URL] = [
             request.engine.rootURL.appendingPathComponent("lib64", isDirectory: true),
             request.engine.libDirectoryURL,
             request.engine.rootURL.appendingPathComponent("Frameworks", isDirectory: true),
             request.engine.rootURL.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Frameworks", isDirectory: true),
-            paths.layersDirectory.appendingPathComponent("frameworks", isDirectory: true)
-        ]
+            paths.runtimeDirectory
+        ] + paths.legacySikarugirTemplateApps().map { $0.appendingPathComponent("Contents/Frameworks", isDirectory: true) }
         for dir in candidateLibDirs where fm.fileExists(atPath: dir.path) {
             if !fallbackLibs.contains(dir.path) {
                 fallbackLibs.append(dir.path)
-            }
-        }
-
-        // Sikarugir Template Frameworks (provides libgnutls.30.dylib / libfreetype / SDL2 for WS12WineCX tarballs)
-        for template in paths.sikarugirTemplateApps() {
-            let fwDir = template.appendingPathComponent("Contents/Frameworks", isDirectory: true)
-            if fm.fileExists(atPath: fwDir.path), !fallbackLibs.contains(fwDir.path) {
-                fallbackLibs.append(fwDir.path)
             }
         }
 
@@ -177,15 +170,15 @@ public actor WineProcessSupervisor {
     /// Picks the DXMT build to inject.
     ///
     /// Sikarugir engines ship a `winemetal.dll` that must match the DXMT build, so for them the
-    /// DXMT bundled with the locally installed Sikarugir Template wins. Otherwise the DXMT layer
-    /// installed by `licour engine install-dxmt` is used.
+    /// DXMT inside the Template copy left by Licour 0.2.1/0.2.2 wins when it exists (read only, never
+    /// downloaded again). Otherwise the DXMT layer installed by `licour engine install-dxmt` is used.
     public nonisolated func resolveDXMTDirectory(for engine: InstalledEngine, isSikarugirEngine: Bool) -> URL? {
         let fm = FileManager.default
         func valid(_ url: URL) -> Bool {
             fm.fileExists(atPath: url.appendingPathComponent("x86_64-windows/d3d11.dll").path)
         }
         if isSikarugirEngine {
-            for template in paths.sikarugirTemplateApps() {
+            for template in paths.legacySikarugirTemplateApps() {
                 let candidate = template.appendingPathComponent("Contents/SharedSupport/renderer/dxmt/wine", isDirectory: true)
                 if valid(candidate) { return candidate }
             }

@@ -14,6 +14,8 @@ public enum EngineManagerError: Error, LocalizedError, Sendable {
     case checksumMismatch(expected: String, actual: String)
     case downloadFailed(statusCode: Int, url: URL)
     case invalidCatalogCategory(expected: EngineCatalogCategory, actual: EngineCatalogCategory)
+    case invalidRuntime(URL, reason: String)
+    case diskImageAttachFailed(URL, details: String)
 
     public var errorDescription: String? {
         switch self {
@@ -39,13 +41,18 @@ public enum EngineManagerError: Error, LocalizedError, Sendable {
             return "Download failed (HTTP \(status)) for \(url.absoluteString)."
         case .invalidCatalogCategory(let expected, let actual):
             return "Catalog category mismatch: expected '\(expected.rawValue)', got '\(actual.rawValue)'."
+        case .invalidRuntime(let url, let reason):
+            return "Not a Licour runtime (scripts/build-runtime.sh output) at \(url.path): \(reason)."
+        case .diskImageAttachFailed(let url, let details):
+            return "Could not open the disk image \(url.path) (\(details)). If it asks you to accept Apple's licence, "
+                + "open it in Finder, accept, and import the mounted volume in /Volumes instead."
         }
     }
 }
 
 /// Manages WineCX/Wine engines, DXMT overlays, and local D3DMetal imports.
 public actor EngineManager {
-    public let paths: LicourPaths
+    public nonisolated let paths: LicourPaths
 
     public init(paths: LicourPaths = LicourPaths()) {
         self.paths = paths
@@ -318,12 +325,79 @@ public actor EngineManager {
             .appendingPathComponent("wine", isDirectory: true)
     }
 
-    /// Imports user-supplied Apple D3DMetal/GPTK files into `Engines/Layers/d3dmetal/`.
+    /// Imports Apple's D3DMetal into `Engines/Layers/d3dmetal/` from the user's own copy of the Game
+    /// Porting Toolkit (downloaded from developer.apple.com after accepting Apple's licence): the `.dmg`
+    /// itself, its mounted volume, an extracted folder, or a wrapper that already contains it.
+    /// Licour never downloads D3DMetal.
     public func importD3DMetal(from sourceURL: URL) throws -> URL {
         let fm = FileManager.default
         guard fm.fileExists(atPath: sourceURL.path) else {
             throw EngineManagerError.sourceNotFound(sourceURL)
         }
+        if sourceURL.pathExtension.lowercased() == "dmg" {
+            return try withMountedDiskImage(sourceURL) { volume in
+                if findDirectory(named: "D3DMetal.framework", inside: volume, maxDepth: 6) == nil,
+                   let nested = findDiskImage(inside: volume, maxDepth: 2) {
+                    // GPTK 2/3 put the redistributable files in a second image inside the download.
+                    return try withMountedDiskImage(nested) { inner in
+                        try importD3DMetalDirectory(inner, licenseRoots: [inner, volume])
+                    }
+                }
+                return try importD3DMetalDirectory(volume, licenseRoots: [volume])
+            }
+        }
+        return try importD3DMetalDirectory(sourceURL, licenseRoots: [sourceURL])
+    }
+
+    private func findDiskImage(inside root: URL, maxDepth: Int) -> URL? {
+        let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        while let url = walker?.nextObject() as? URL {
+            if walker?.level ?? 0 > maxDepth { walker?.skipDescendants(); continue }
+            if url.pathExtension.lowercased() == "dmg" { return url }
+        }
+        return nil
+    }
+
+    /// Attaches `image` read-only and hidden from Finder, runs `body` with the mount point, then detaches.
+    /// Images with an embedded licence agreement fail here on purpose: the user must accept Apple's
+    /// licence themselves (in Finder), Licour never answers it.
+    private func withMountedDiskImage<T>(_ image: URL, _ body: (URL) throws -> T) throws -> T {
+        let fm = FileManager.default
+        try fm.createDirectory(at: paths.cacheDirectory, withIntermediateDirectories: true)
+        let mountPoint = paths.cacheDirectory.appendingPathComponent(".dmg-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: mountPoint, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: mountPoint) }
+        let attach = Process()
+        attach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        attach.arguments = ["attach", "-readonly", "-nobrowse", "-noautoopen", "-noverify",
+                            "-mountpoint", mountPoint.path, image.path]
+        attach.standardInput = FileHandle.nullDevice
+        attach.standardOutput = Pipe()
+        let stderr = Pipe()
+        attach.standardError = stderr
+        try attach.run()
+        attach.waitUntilExit()
+        guard attach.terminationStatus == 0 else {
+            let details = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            throw EngineManagerError.diskImageAttachFailed(image, details: details.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        defer {
+            for extra in [[], ["-force"]] {
+                let detach = Process()
+                detach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+                detach.arguments = ["detach", mountPoint.path, "-quiet"] + extra
+                detach.standardOutput = Pipe()
+                detach.standardError = Pipe()
+                guard (try? detach.run()) != nil else { break }
+                detach.waitUntilExit()
+                if detach.terminationStatus == 0 { break }
+            }
+        }
+        return try body(mountPoint)
+    }
+
+    private func importD3DMetalDirectory(_ sourceURL: URL, licenseRoots: [URL]) throws -> URL {
+        let fm = FileManager.default
 
         let wrapperFramework = sourceURL.appendingPathComponent("Contents/SharedSupport/renderer/d3dmetal/external/D3DMetal.framework")
         let frameworkSrc: URL
@@ -359,6 +433,10 @@ public actor EngineManager {
                 try fm.copyItem(at: item, to: stage.appendingPathComponent(name))
             }
         }
+        if !fm.fileExists(atPath: stage.appendingPathComponent("License.rtf").path),
+           let license = licenseRoots.lazy.compactMap({ self.findFile(named: "License.rtf", inside: $0, maxDepth: 2) }).first {
+            try fm.copyItem(at: license, to: stage.appendingPathComponent("License.rtf"))
+        }
         guard Self.hasD3DMetalPayload(at: stage) else { throw EngineManagerError.incompleteD3DMetal(sourceURL) }
         stripQuarantine(at: stage)
         let d3dmetalDest = paths.layersDirectory.appendingPathComponent("d3dmetal", isDirectory: true)
@@ -384,96 +462,82 @@ public actor EngineManager {
             }
     }
 
-    /// Downloads a pinned D3DMetal archive, verifies its SHA-256, and installs only the D3DMetal layer.
-    /// Callers must obtain the user's acceptance of Apple's license before calling this.
-    public func installD3DMetal(from source: D3DMetalDownloadSource = .sikarugirTemplate) async throws -> URL {
-        let stage = try await extractFromPinnedArchive(source, members: [source.archivePath])
-        defer { try? FileManager.default.removeItem(at: stage) }
-        return try importD3DMetal(from: stage.appendingPathComponent(source.archivePath, isDirectory: true))
-    }
+    // MARK: - Licour runtime
 
-    /// Makes sure the Wine runtime libraries (Frameworks) and the matching DXMT build that
-    /// Sikarugir engines need are inside Licour. Uses a local Sikarugir Template if present,
-    /// otherwise downloads the pinned Template archive. No Sikarugir app is required.
-    public func ensureSikarugirRuntime(
-        source: D3DMetalDownloadSource = .sikarugirTemplate,
-        localTemplateRoot: URL = LicourPaths.sikarugirTemplateSourceDirectory
-    ) async throws {
-        if !paths.sikarugirTemplateApps(extraRoots: []).isEmpty { return }
-        try importSikarugirRuntime(from: localTemplateRoot)
-        if !paths.sikarugirTemplateApps(extraRoots: []).isEmpty { return }
-        let app = source.templateAppName
-        let stage = try await extractFromPinnedArchive(
-            source, members: ["\(app)/Contents/Frameworks", "\(app)/Contents/SharedSupport/renderer/dxmt"])
-        defer { try? FileManager.default.removeItem(at: stage) }
-        try importSikarugirRuntime(from: stage)
-    }
-
-    /// Downloads (or reuses the cached copy of) a pinned archive, verifies SHA-256, and extracts
-    /// only `members` into a fresh staging directory that the caller must delete.
-    private func extractFromPinnedArchive(_ source: D3DMetalDownloadSource, members: [String]) async throws -> URL {
-        let fm = FileManager.default
-        try fm.createDirectory(at: paths.cacheDirectory, withIntermediateDirectories: true)
-        let archive = paths.cacheDirectory.appendingPathComponent(source.url.lastPathComponent)
-        if !fm.fileExists(atPath: archive.path) || !((try? verifySHA256(fileURL: archive, expectedHex: source.sha256)) ?? false) {
-            let (downloaded, response) = try await URLSession.shared.download(from: source.url)
-            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                throw EngineManagerError.downloadFailed(statusCode: http.statusCode, url: source.url)
-            }
-            if fm.fileExists(atPath: archive.path) { try fm.removeItem(at: archive) }
-            try fm.moveItem(at: downloaded, to: archive)
-        }
-        let actual = try computeSHA256Hex(fileURL: archive)
-        guard actual == source.sha256.lowercased() else {
-            try? fm.removeItem(at: archive)
-            throw EngineManagerError.checksumMismatch(expected: source.sha256, actual: actual)
-        }
-        let stage = paths.cacheDirectory.appendingPathComponent(".template-extract-" + UUID().uuidString)
-        try fm.createDirectory(at: stage, withIntermediateDirectories: true)
-        let tar = Process()
-        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        tar.arguments = ["-xf", archive.path, "-C", stage.path] + members
-        let stderr = Pipe()
-        tar.standardOutput = Pipe()
-        tar.standardError = stderr
-        try tar.run()
-        tar.waitUntilExit()
-        guard tar.terminationStatus == 0 else {
-            try? fm.removeItem(at: stage)
-            let details = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            throw EngineManagerError.extractionFailed(status: tar.terminationStatus, details: details)
-        }
-        return stage
-    }
-
-    /// Copies the runtime parts of local Sikarugir Templates (Frameworks and bundled DXMT) into
-    /// Licour, so Sikarugir engines no longer need the Sikarugir app. Existing copies are kept.
-    /// Returns the Template names copied by this call.
+    /// Installs a runtime built by `scripts/build-runtime.sh` (its output directory or a `.tar.*` of it)
+    /// into `Engines/Layers/frameworks`. Refuses runtimes without the required x86_64 libraries and keeps
+    /// the installed one in that case.
     @discardableResult
-    public func importSikarugirRuntime(from sourceRoot: URL = LicourPaths.sikarugirTemplateSourceDirectory) throws -> [String] {
+    public func importRuntime(from sourceURL: URL) throws -> InstalledRuntime {
         let fm = FileManager.default
-        let templates = ((try? fm.contentsOfDirectory(at: sourceRoot, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [])
-            .filter { $0.pathExtension == "app" }
-        var imported: [String] = []
-        for template in templates {
-            let dest = paths.sikarugirRuntimeDirectory.appendingPathComponent(template.lastPathComponent, isDirectory: true)
-            guard !fm.fileExists(atPath: dest.path) else { continue }
-            let stage = paths.sikarugirRuntimeDirectory.appendingPathComponent(".import-" + UUID().uuidString, isDirectory: true)
-            defer { try? fm.removeItem(at: stage) }
-            var copiedAny = false
-            for part in ["Contents/Frameworks", "Contents/SharedSupport/renderer/dxmt"] {
-                let src = template.appendingPathComponent(part, isDirectory: true)
-                guard fm.fileExists(atPath: src.path) else { continue }
-                let target = stage.appendingPathComponent(part, isDirectory: true)
-                try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try fm.copyItem(at: src, to: target)  // APFS clone: no extra disk space
-                copiedAny = true
-            }
-            guard copiedAny else { continue }
-            try fm.moveItem(at: stage, to: dest)
-            imported.append(template.lastPathComponent)
+        guard fm.fileExists(atPath: sourceURL.path) else { throw EngineManagerError.sourceNotFound(sourceURL) }
+        try fm.createDirectory(at: paths.layersDirectory, withIntermediateDirectories: true)
+        let extract = paths.layersDirectory.appendingPathComponent(".runtime-src-" + UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: extract) }
+        var isDir: ObjCBool = false
+        fm.fileExists(atPath: sourceURL.path, isDirectory: &isDir)
+        let searchRoot: URL
+        if isDir.boolValue {
+            searchRoot = sourceURL
+        } else {
+            try fm.createDirectory(at: extract, withIntermediateDirectories: true)
+            try extractArchive(at: sourceURL, to: extract)
+            searchRoot = extract
         }
-        return imported
+        guard let manifestURL = findFile(named: LicourRuntime.manifestFileName, inside: searchRoot, maxDepth: 3) else {
+            throw EngineManagerError.invalidRuntime(sourceURL, reason: "\(LicourRuntime.manifestFileName) not found")
+        }
+        let root = manifestURL.deletingLastPathComponent()
+        let manifest: LicourRuntimeManifest
+        do {
+            manifest = try JSONDecoder().decode(LicourRuntimeManifest.self, from: Data(contentsOf: manifestURL))
+        } catch {
+            throw EngineManagerError.invalidRuntime(sourceURL, reason: "unreadable \(LicourRuntime.manifestFileName): \(error)")
+        }
+        let lib = root.appendingPathComponent("lib", isDirectory: true)
+        for name in LicourRuntime.requiredLibraries {
+            let file = lib.appendingPathComponent(name)
+            guard fm.fileExists(atPath: file.path) else {
+                throw EngineManagerError.invalidRuntime(sourceURL, reason: "missing lib/\(name)")
+            }
+            guard MachOArchitecture.detect(file.resolvingSymlinksInPath()) == .x86_64 else {
+                throw EngineManagerError.invalidRuntime(sourceURL, reason: "lib/\(name) is not an x86_64 library")
+            }
+        }
+
+        let stage = paths.layersDirectory.appendingPathComponent(".runtime-" + UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: stage) }
+        try fm.createDirectory(at: stage, withIntermediateDirectories: true)
+        for item in try fm.contentsOfDirectory(at: lib, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            try fm.copyItem(at: item, to: stage.appendingPathComponent(item.lastPathComponent))
+        }
+        try fm.copyItem(at: manifestURL, to: stage.appendingPathComponent(LicourRuntime.manifestFileName))
+        let licenses = root.appendingPathComponent("licenses", isDirectory: true)
+        if fm.fileExists(atPath: licenses.path) {
+            try fm.copyItem(at: licenses, to: stage.appendingPathComponent("licenses"))
+        }
+        stripQuarantine(at: stage)
+        let dest = paths.runtimeDirectory
+        if fm.fileExists(atPath: dest.path) {
+            _ = try fm.replaceItemAt(dest, withItemAt: stage)
+        } else {
+            try fm.moveItem(at: stage, to: dest)
+        }
+        return InstalledRuntime(directory: dest, manifest: manifest)
+    }
+
+    /// The runtime in `Engines/Layers/frameworks`, if it is complete.
+    public func installedRuntime() -> InstalledRuntime? {
+        Self.installedRuntime(paths: paths)
+    }
+
+    nonisolated static func installedRuntime(paths: LicourPaths) -> InstalledRuntime? {
+        let dir = paths.runtimeDirectory
+        let fm = FileManager.default
+        guard LicourRuntime.requiredLibraries.allSatisfy({ fm.fileExists(atPath: dir.appendingPathComponent($0).path) }),
+              let data = try? Data(contentsOf: dir.appendingPathComponent(LicourRuntime.manifestFileName)),
+              let manifest = try? JSONDecoder().decode(LicourRuntimeManifest.self, from: data) else { return nil }
+        return InstalledRuntime(directory: dir, manifest: manifest)
     }
 
     /// Returns the locally imported D3DMetal layer directory if present.
@@ -518,10 +582,6 @@ public actor EngineManager {
         }
         let cachedFile = try await downloadCatalogEntry(entry, catalogStore: catalogStore)
         let resolvedVersion = Self.deriveVersion(entryVersion: entry.version, fileURL: cachedFile)
-        if entry.githubRepo?.hasPrefix("Sikarugir-App/") == true {
-            // Sikarugir engine tarballs need the Template's runtime libraries to start.
-            try await ensureSikarugirRuntime()
-        }
 
         return try importEngine(
             from: cachedFile,
@@ -695,6 +755,18 @@ public actor EngineManager {
                     return match
                 }
             }
+        }
+        return nil
+    }
+
+    private func findFile(named targetName: String, inside root: URL, maxDepth: Int) -> URL? {
+        let fm = FileManager.default
+        let direct = root.appendingPathComponent(targetName)
+        if fm.fileExists(atPath: direct.path) { return direct }
+        guard maxDepth > 0, let children = try? fm.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return nil }
+        for child in children where (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            if let match = findFile(named: targetName, inside: child, maxDepth: maxDepth - 1) { return match }
         }
         return nil
     }

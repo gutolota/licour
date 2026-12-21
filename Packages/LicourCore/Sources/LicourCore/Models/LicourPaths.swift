@@ -32,25 +32,24 @@ public struct LicourPaths: Sendable, Equatable {
         enginesDirectory.appendingPathComponent("Layers", isDirectory: true)
     }
 
-    /// Licour-owned copy of Sikarugir Template runtime files (Frameworks + bundled DXMT),
-    /// so Sikarugir engines keep working after the Sikarugir app is removed.
-    public var sikarugirRuntimeDirectory: URL {
+    /// Licour's own x86_64 Wine runtime libraries (`scripts/build-runtime.sh`, imported with
+    /// `licour engine import-runtime`). Always on the engines' library path.
+    public var runtimeDirectory: URL {
+        layersDirectory.appendingPathComponent("frameworks", isDirectory: true)
+    }
+
+    /// Copy of Sikarugir Template runtime files made by Licour 0.2.1/0.2.2. Still read so existing
+    /// installs keep working, but never created or refreshed any more.
+    public var legacySikarugirRuntimeDirectory: URL {
         layersDirectory.appendingPathComponent("sikarugir-template", isDirectory: true)
     }
 
-    /// Where the Sikarugir app installs its Templates.
-    public static var sikarugirTemplateSourceDirectory: URL {
-        URL(fileURLWithPath: NSHomeDirectory())
-            .appendingPathComponent("Library/Application Support/Sikarugir/Template", isDirectory: true)
-    }
-
-    /// Template `.app` bundles, Licour-owned copies first, newest version first within each root.
-    public func sikarugirTemplateApps(extraRoots: [URL] = [LicourPaths.sikarugirTemplateSourceDirectory]) -> [URL] {
-        ([sikarugirRuntimeDirectory] + extraRoots).flatMap { root in
-            ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [])
-                .filter { $0.pathExtension == "app" }
-                .sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: .numeric) == .orderedDescending }
-        }
+    /// Template `.app` bundles inside the legacy copy, newest version first.
+    public func legacySikarugirTemplateApps() -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: legacySikarugirRuntimeDirectory, includingPropertiesForKeys: nil,
+                                                        options: [.skipsHiddenFiles])) ?? [])
+            .filter { $0.pathExtension == "app" }
+            .sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: .numeric) == .orderedDescending }
     }
 
     public var bottlesDirectory: URL {

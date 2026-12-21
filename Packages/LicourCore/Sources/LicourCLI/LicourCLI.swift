@@ -66,8 +66,9 @@ struct LicourCLIMain {
           licour engine detect
           licour engine import <archive-or-dir> --name <name> [--version <ver>] [--kind wineCX|wineUpstream|custom]
           licour engine install-dxmt <archive-or-dir> --engine <id> [--version <ver>]
-          licour engine import-d3dmetal <dir>
-          licour engine download-d3dmetal --accept-apple-license
+          licour engine import-d3dmetal <gptk-dmg-or-dir>   # Apple Game Porting Toolkit you downloaded yourself
+          licour engine import-runtime <dir-or-archive>      # output of scripts/build-runtime.sh
+          licour engine runtime
           licour engine download <catalog-id> [--engine <target-engine-id>] [--path <recipes-dir>]
 
           licour bottle list
@@ -122,7 +123,7 @@ struct LicourCLIMain {
 
     private static func runDoctor(args: [String]) async -> Int32 {
         let engines = (try? await EngineManager().listEngines()) ?? []
-        let report = SystemDoctor().run(engines: engines)
+        let report = SystemDoctor().run(engines: engines, paths: LicourPaths())
         if args.contains("--json") {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -548,21 +549,41 @@ struct LicourCLIMain {
             case "import-d3dmetal":
                 let pos = positionalArgs(in: subArgs, valueFlags: [])
                 guard let sourcePath = pos.first else {
-                    fputs("Usage: licour engine import-d3dmetal <dir>\n", stderr)
+                    fputs("""
+                    Usage: licour engine import-d3dmetal <gptk-dmg-or-dir>
+                    Download Apple's Game Porting Toolkit yourself from https://developer.apple.com/games/game-porting-toolkit/
+                    (accepting Apple's licence there), then pass the .dmg, its mounted volume or an extracted folder.
+
+                    """, stderr)
                     return 1
                 }
+                print("D3DMetal is Apple software under Apple's licence (non-commercial redistribution only); Licour copies it from your file and never downloads it.")
                 let dest = try await manager.importD3DMetal(from: URL(fileURLWithPath: sourcePath))
                 print("D3DMetal imported to: \(dest.path)")
                 return 0
 
-            case "download-d3dmetal":
-                let source = D3DMetalDownloadSource.sikarugirTemplate
-                guard subArgs.contains("--accept-apple-license") else {
-                    fputs("D3DMetal \(source.version) is licensed by Apple for non-commercial use: \(source.licenseURL.absoluteString)\nRe-run with --accept-apple-license to download it.\n", stderr)
+            case "import-runtime":
+                let pos = positionalArgs(in: subArgs, valueFlags: [])
+                guard let sourcePath = pos.first else {
+                    fputs("Usage: licour engine import-runtime <dir-or-archive>  (built by scripts/build-runtime.sh)\n", stderr)
                     return 1
                 }
-                let dest = try await manager.installD3DMetal(from: source)
-                print("D3DMetal \(source.version) installed to: \(dest.path)")
+                let runtime = try await manager.importRuntime(from: URL(fileURLWithPath: sourcePath))
+                print("Licour runtime \(runtime.manifest.version) (\(runtime.manifest.architecture)) installed to: \(runtime.directory.path)")
+                for component in runtime.manifest.components {
+                    print("  \(component.name) \(component.version)  \(component.license)  \(component.url)")
+                }
+                return 0
+
+            case "runtime":
+                guard let runtime = await manager.installedRuntime() else {
+                    print("No Licour runtime installed. Build it with scripts/build-runtime.sh and run: licour engine import-runtime <dir>")
+                    return 1
+                }
+                print("Licour runtime \(runtime.manifest.version) (\(runtime.manifest.architecture)) at \(runtime.directory.path)")
+                for component in runtime.manifest.components {
+                    print("  \(component.name) \(component.version)  \(component.license)  sha256 \(component.sha256)")
+                }
                 return 0
 
             case "download":
