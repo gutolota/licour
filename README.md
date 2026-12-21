@@ -35,7 +35,7 @@ Licour is a native SwiftUI app plus a command-line tool (`licour`) that manages 
 
 - **Wine / WineCX** engines (e.g. Sikarugir and Gcenx builds)
 - **DXMT** (Direct3D 10/11 → Metal) and **DXVK**
-- Optional Apple D3DMetal for DirectX 12: download it after accepting Apple's license, or import a **locally installed** Game Porting Toolkit
+- Optional Apple D3DMetal for DirectX 12: import the Game Porting Toolkit **you downloaded from Apple** (DMG or folder)
 
 Licour does not ship any third-party binaries. Engines and layers are downloaded from their upstream releases, or imported from copies you already have (see [Third-party software](#third-party-software-and-trademarks)).
 
@@ -132,9 +132,14 @@ licour engine install-dxmt ~/Downloads/dxmt-v0.81.tar.gz --engine <engine-id>
 
 ### 4. Install Steam and play
 
-One-click Steam setup offers to download Apple's **D3DMetal 4.0b3** for DirectX 12. Licour downloads it from a pinned Sikarugir Template release, checks its SHA-256, and installs only the D3DMetal layer. Apple's license allows non-commercial distribution, and the user accepts it before the download. If the user declines, the download fails, or the layer is missing, Steam uses **DXMT**. You can also download it later in **Engines** or import a local copy with **Import D3DMetal / GPTK…**.
+x86-64 engines need a few host libraries (libinotify, FreeType, GnuTLS, SDL2). Licour builds its own from official, pinned source tarballs; it no longer takes them from the Sikarugir Template:
 
-On a fresh Mac, nothing else needs to be installed first: one-click Steam downloads the Wine 11 engine and the Wine runtime libraries plus the matching DXMT build from a pinned Sikarugir Template release (SHA-256 checked) into Licour. The Sikarugir app is never required; if it is present, Licour copies its local runtime instead of downloading.
+```bash
+scripts/build-runtime.sh                       # needs Command Line Tools, cmake and Rosetta 2
+licour engine import-runtime build/runtime/licour-runtime-x86_64-1
+```
+
+For DirectX 12, download Apple's **Game Porting Toolkit** yourself from [developer.apple.com](https://developer.apple.com/games/game-porting-toolkit/) (Apple's license, non-commercial redistribution only) and import it with `licour engine import-d3dmetal <dmg-or-dir>` or **Engines → Import D3DMetal / GPTK…**. Licour never downloads D3DMetal. Without it, Steam uses **DXMT**. See [docs/runtime-sources.md](docs/runtime-sources.md).
 
 When a Steam bottle is created with D3DMetal, Licour runs a 1 KB test program that creates a DirectX 12 device in that bottle. The bottle keeps **D3DMetal** only if the test passes; otherwise it switches to **DXMT**. This proves that DirectX 12 starts with this engine on this Mac, not that every game works. Existing bottles and per-game overrides such as R.E.P.O.’s DXMT recipe do not change.
 
@@ -164,8 +169,9 @@ licour recipes list|show <id> [--path <dir>]
 licour engine list | catalog | detect
 licour engine import <archive-or-dir> --name <name> [--version <ver>] [--kind wineCX|wineUpstream|custom]
 licour engine install-dxmt <archive-or-dir> --engine <id> [--version <ver>]
-licour engine import-d3dmetal <dir>
-licour engine download-d3dmetal --accept-apple-license
+licour engine import-d3dmetal <gptk-dmg-or-dir>
+licour engine import-runtime <dir-or-archive>   # scripts/build-runtime.sh output
+licour engine runtime
 licour engine download <catalog-id> [--engine <target-engine-id>] [--path <recipes-dir>]
 
 licour bottle list | show <id> | create <name> [--recipe <id>] [--engine <id>] [--dir <path>]
@@ -234,8 +240,8 @@ LICOUR_DISPLAY_USER=maverick build/Licour.app/Contents/MacOS/Licour \
 ## Troubleshooting
 
 - **`run_wineboot failed to start wineboot 1` with Sikarugir Wine 11.** This engine needs `SikarugirAppWine11=1` in the environment. Licour sets it automatically when the engine's `version` file mentions Sikarugir.
-- **`Library not loaded: @rpath/libinotify.0.dylib`.** Some engine binaries have no `LC_RPATH`. Licour adds the engine's and the Sikarugir Template's `Frameworks` to `DYLD_FALLBACK_LIBRARY_PATH`. If you run Wine by hand, do the same.
-- **Steam window is black or never appears.** Steam's CEF renders through Direct3D 11 in a GPU process that draws into another process's window. Licour injects DXMT per launch (`WINEDLLPATH_DXMT`) and sets `DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN=1`. For Sikarugir engines it uses the DXMT bundled with the Sikarugir Template, because it has to match the engine's `winemetal.dll`. DXMT is never copied over the engine's builtin `d3d11`/`dxgi`; doing that was the cause of the black window.
+- **`Library not loaded: @rpath/libinotify.0.dylib`.** Some engine binaries have no `LC_RPATH`. Licour adds the engine's libraries and its own runtime (`Engines/Layers/frameworks`, from `scripts/build-runtime.sh`) to `DYLD_FALLBACK_LIBRARY_PATH`. If you run Wine by hand, do the same.
+- **Steam window is black or never appears.** Steam's CEF renders through Direct3D 11 in a GPU process that draws into another process's window. Licour injects DXMT per launch (`WINEDLLPATH_DXMT`) and sets `DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN=1`. For Sikarugir engines it prefers the Template DXMT copied by Licour 0.2.x when present (it matches the engine's `winemetal.dll`); otherwise the DXMT installed from the official release. DXMT is never copied over the engine's builtin `d3d11`/`dxgi`; doing that was the cause of the black window.
 - **`try_map_free_area mmap() error` / `setupapi copy error 1812`.** These are harmless noise.
 - **Steam opens but the game doesn't.** The game may need you to log in to Steam first. Check the newest file in `~/Library/Application Support/Licour/Logs/`.
 
@@ -260,7 +266,8 @@ Licour is released under the [MIT License](LICENSE). It **does not include or re
 - **Wine / WineCX** (LGPL-2.1-or-later): builds from [Sikarugir-App/Engines](https://github.com/Sikarugir-App/Engines) and [Gcenx/macOS_Wine_builds](https://github.com/Gcenx/macOS_Wine_builds).
 - **DXMT** ([3Shain/dxmt](https://github.com/3Shain/dxmt), LGPL-2.1-or-later, Feifan He for CodeWeavers) and **DXVK** (zlib): each is subject to its own license.
 - **MetalSharp-Wine 16.0** (experimental arm64 engine, AGPL-3.0, [source at v16.0](https://github.com/metalsharp/MetalSharp-Wine/tree/v16.0)) with **FEX** (MIT, FEX-Emu) and **Mullion/DXMT** (LGPL-2.1-or-later): downloaded unmodified from the upstream release.
-- **D3DMetal / Game Porting Toolkit**: Apple software under Apple's license terms. Licour does not bundle it. After the user accepts Apple's license, Licour can download it from the Sikarugir Template release; it can also import a local copy. Apple's license allows non-commercial distribution only.
+- **D3DMetal / Game Porting Toolkit**: Apple software under Apple's license terms. Licour does not bundle or download it; the user imports their own Game Porting Toolkit from Apple. Apple's license allows non-commercial distribution only.
+- **Wine runtime libraries** (libinotify MIT, FreeType FTL/GPL-2.0, GnuTLS/libtasn1 LGPL-2.1+, GMP/Nettle LGPL-3.0+/GPL-2.0+, SDL2 zlib): built by the user from official sources with `scripts/build-runtime.sh`.
 - **Steam**: the installer is downloaded from Valve's official CDN at install time.
 
 Steam and R.E.P.O. are trademarks of their respective owners, as are CrossOver, Apple, Metal and macOS. Licour is an independent project. It is not affiliated with or endorsed by Valve, CodeWeavers, Apple, Sikarugir, or any game developer or publisher.
