@@ -4,9 +4,13 @@ import Foundation
 public struct LicourPaths: Sendable, Equatable {
     public let baseDirectory: URL
 
-    public init(baseDirectory: URL? = nil) {
+    /// `LICOUR_HOME` (when `baseDirectory` is nil) points Licour at an isolated data directory,
+    /// e.g. a lab copy that never touches `~/Library/Application Support/Licour`.
+    public init(baseDirectory: URL? = nil, environment: [String: String] = ProcessInfo.processInfo.environment) {
         if let baseDirectory {
             self.baseDirectory = baseDirectory
+        } else if let home = environment["LICOUR_HOME"], !home.isEmpty {
+            self.baseDirectory = URL(fileURLWithPath: (home as NSString).expandingTildeInPath, isDirectory: true)
         } else {
             let appSupport = FileManager.default.urls(
                 for: .applicationSupportDirectory,
