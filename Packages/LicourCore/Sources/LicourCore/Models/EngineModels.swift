@@ -67,6 +67,19 @@ public enum EngineSource: String, Codable, Sendable, Equatable {
     case detectedLocal
 }
 
+/// CPU architecture of the engine's `wine` binary.
+public enum EngineArchitecture: String, Codable, Sendable, CaseIterable {
+    case x86_64
+    case arm64
+
+    public var displayName: String {
+        switch self {
+        case .x86_64: return "x86_64 (Rosetta 2)"
+        case .arm64: return "arm64 + FEX (experimental)"
+        }
+    }
+}
+
 /// Metadata describing an installed Wine engine on the user's Mac.
 public struct InstalledEngine: Codable, Sendable, Equatable, Identifiable {
     public let id: String
@@ -80,6 +93,8 @@ public struct InstalledEngine: Codable, Sendable, Equatable, Identifiable {
     public var supportsD3DMetal: Bool
     public var dxmtVersion: String?
     public var d3dmetalPath: URL?
+    /// Detected from the Mach-O header at import time; `nil` for engines saved before 0.3.0.
+    public var architecture: EngineArchitecture?
     public let installedAt: Date
 
     public init(
@@ -94,6 +109,7 @@ public struct InstalledEngine: Codable, Sendable, Equatable, Identifiable {
         supportsD3DMetal: Bool = false,
         dxmtVersion: String? = nil,
         d3dmetalPath: URL? = nil,
+        architecture: EngineArchitecture? = nil,
         installedAt: Date = Date()
     ) {
         self.id = id
@@ -107,8 +123,12 @@ public struct InstalledEngine: Codable, Sendable, Equatable, Identifiable {
         self.supportsD3DMetal = supportsD3DMetal
         self.dxmtVersion = dxmtVersion
         self.d3dmetalPath = d3dmetalPath
+        self.architecture = architecture
         self.installedAt = installedAt
     }
+
+    /// Engines saved before 0.3.0 have no architecture and are x86_64.
+    public var effectiveArchitecture: EngineArchitecture { architecture ?? .x86_64 }
 
     /// Directory containing `wine` / `wineserver` binaries.
     public var binDirectoryURL: URL {
