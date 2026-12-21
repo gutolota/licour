@@ -205,12 +205,13 @@ public final class LicourAppState {
             d3dmetalPath = await engineManager.installedD3DMetalURL()
             bottleStatuses = try await bottleManager.listBottleStatuses()
 
+            // arm64 engines are opt-in: never preselected.
             if selectedCreateEngineID.isEmpty,
-               let preferredEngine = installedEngines.first(where: { $0.version.contains("11") }) ?? installedEngines.first {
+               let preferredEngine = InstalledEngine.implicitDefault(in: installedEngines) {
                 selectedCreateEngineID = preferredEngine.id
             }
             if selectedDXMTTargetEngineID.isEmpty,
-               let preferredDXMTEngine = installedEngines.first(where: { $0.version.contains("11") }) ?? installedEngines.first {
+               let preferredDXMTEngine = InstalledEngine.implicitDefault(in: installedEngines) {
                 selectedDXMTTargetEngineID = preferredDXMTEngine.id
             }
             if selectedBottleID == nil || !bottleStatuses.contains(where: { $0.bottle.id == selectedBottleID }) {
@@ -296,7 +297,7 @@ public final class LicourAppState {
             // Fresh Mac: fetch the recommended engine and its runtime without asking.
             await downloadCatalogItem(wine11)
         }
-        guard let engine = installedEngines.first(where: { $0.version.contains("11") }) ?? installedEngines.first else {
+        guard let engine = InstalledEngine.implicitDefault(in: installedEngines) else {
             lastError = lastError ?? String(localized: "Install or import a WineCX engine first in the Engines tab.")
             selectedSection = .engines
             return
@@ -521,7 +522,7 @@ public final class LicourAppState {
         guard !name.isEmpty else { return }
 
         let recipe = bottleRecipes.first { $0.id == selectedRecipeID }
-        let engineID = selectedCreateEngineID.isEmpty ? installedEngines.first?.id : selectedCreateEngineID
+        let engineID = selectedCreateEngineID.isEmpty ? InstalledEngine.implicitDefault(in: installedEngines)?.id : selectedCreateEngineID
         let customDir = customBottleDirectory
 
         busyMessage = String(localized: "Creating bottle '\(name)'…")
@@ -536,7 +537,7 @@ public final class LicourAppState {
             )
 
             if initializePrefixOnCreate,
-               let engine = installedEngines.first(where: { $0.id == engineID }) ?? installedEngines.first {
+               let engine = installedEngines.first(where: { $0.id == engineID }) ?? InstalledEngine.implicitDefault(in: installedEngines) {
                 busyMessage = String(localized: "Initializing prefix (wineboot -u)…")
                 try await recipeEngine.initializePrefix(bottle: bottle, engine: engine)
             }
@@ -664,7 +665,7 @@ public final class LicourAppState {
         do {
             if entry.category == .dxmt {
                 let targetID = selectedDXMTTargetEngineID.isEmpty
-                    ? (installedEngines.first?.id ?? "")
+                    ? (InstalledEngine.implicitDefault(in: installedEngines)?.id ?? "")
                     : selectedDXMTTargetEngineID
                 guard !targetID.isEmpty else {
                     lastError = String(localized: "Install or import a WineCX engine before installing DXMT.")

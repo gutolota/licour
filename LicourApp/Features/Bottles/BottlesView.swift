@@ -61,11 +61,17 @@ struct BottlesView: View {
                             Text("None Installed").tag("")
                         } else {
                             ForEach(appState.installedEngines) { engine in
-                                Text("\(engine.name) (\(engine.version))").tag(engine.id)
+                                Text("\(engine.name) (\(engine.version)) — \(engine.effectiveArchitecture.displayName)").tag(engine.id)
                             }
                         }
                     }
                     .frame(width: 210)
+                }
+
+                if appState.installedEngines.first(where: { $0.id == appState.selectedCreateEngineID })?.effectiveArchitecture == .arm64 {
+                    Label("Experimental: only DXMT; Steam must be installed in this bottle", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
 
                 HStack(spacing: 12) {
@@ -176,7 +182,7 @@ struct BottlesView: View {
                         Picker("Engine", selection: engineBinding(for: bottle)) {
                             Text("Automatic").tag("")
                             ForEach(appState.installedEngines) { engine in
-                                Text("\(engine.name) (\(engine.version))").tag(engine.id)
+                                Text("\(engine.name) (\(engine.version)) — \(engine.effectiveArchitecture.displayName)").tag(engine.id)
                             }
                         }
 

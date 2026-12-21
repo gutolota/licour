@@ -83,6 +83,11 @@ struct EnginesView: View {
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
                                         .background(.secondary.opacity(0.15), in: Capsule())
+                                    Text(engine.effectiveArchitecture.displayName)
+                                        .font(.caption2)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background((engine.effectiveArchitecture == .arm64 ? Color.orange : Color.secondary).opacity(0.15), in: Capsule())
                                     if engine.supportsDXMT {
                                         Text("DXMT \(engine.dxmtVersion ?? String(localized: "active"))")
                                             .font(.caption2)
@@ -130,7 +135,8 @@ struct EnginesView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Picker("Target Engine", selection: $appState.selectedDXMTTargetEngineID) {
-                            ForEach(appState.installedEngines) { engine in
+                            // DXMT layers are x86_64; arm64 engines bring their own ARM64EC DXMT.
+                            ForEach(appState.installedEngines.filter { $0.effectiveArchitecture == .x86_64 }) { engine in
                                 Text("\(engine.name) (\(engine.version))").tag(engine.id)
                             }
                         }

@@ -206,3 +206,5 @@
 "Download D3DMetal…" = "Baixar D3DMetal...";
 "Preparing Wine runtime…" = "Preparando runtime do Wine...";
 "Could not download the Wine runtime libraries. %@" = "Não foi possível baixar as bibliotecas do runtime do Wine. %@";
+"Experimental: only DXMT; Steam must be installed in this bottle" = "Experimental: só DXMT; a Steam precisa ser instalada nesta garrafa";
+"%@ (%@) — %@" = "%@ (%@) — %@";
