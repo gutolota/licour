@@ -566,6 +566,28 @@ public final class LicourAppState {
         }
     }
 
+    public func reuseBottleAssets(from source: Bottle, to destination: Bottle) async {
+        guard !isBusy else { return }
+        busyMessage = "Reusing Steam & game data from \(source.name)…"
+        defer { busyMessage = nil }
+        do {
+            let report = try await steamService.withIdleBottles(source, destination) {
+                try BottleAssetReuseService().reuseAssets(from: source, to: destination)
+            }
+            var summary: [String] = []
+            if report.steamCloned { summary.append("Steam client") }
+            if !report.appDataItemsCloned.isEmpty { summary.append("\(report.appDataItemsCloned.count) AppData folder(s)") }
+            let method = report.usedAPFSClone ? "APFS instant clone (0 extra bytes)" : "copy"
+            statusMessage = summary.isEmpty
+                ? "Nothing new to reuse from \(source.name)."
+                : "Reused \(summary.joined(separator: " + ")) from \(source.name) via \(method)."
+            lastError = nil
+            await refreshRuntimeState()
+        } catch {
+            lastError = error.localizedDescription.forDisplay
+        }
+    }
+
     private func startLogStreaming() async {
         let stream = await supervisor.logStream()
         for await entry in stream {

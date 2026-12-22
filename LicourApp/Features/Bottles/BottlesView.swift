@@ -331,6 +331,21 @@ struct BottlesView: View {
                             .buttonStyle(.bordered)
                         }
 
+                        let reuseSources = appState.bottleStatuses
+                            .filter { $0.isAccessibleOnDisk && $0.bottle.id != bottle.id && appState.steamService.isSteamInstalled(in: $0.bottle) }
+                            .map(\.bottle)
+                        if !reuseSources.isEmpty {
+                            Menu("Reuse Steam & Data…") {
+                                ForEach(reuseSources) { src in
+                                    Button("Clone from \(src.name) (APFS, 0 B)") {
+                                        Task { await appState.reuseBottleAssets(from: src, to: bottle) }
+                                    }
+                                }
+                            }
+                            .disabled(!status.isAccessibleOnDisk || appState.isBusy)
+                            .help("Instantly reuses Steam client, login, and game AppData/shader caches via APFS copy-on-write without touching Windows system files.")
+                        }
+
                         Menu("Maintenance") {
                             Button("Initialize / Repair Prefix (wineboot -u)") {
                                 Task { await appState.repairBottlePrefix(bottle) }

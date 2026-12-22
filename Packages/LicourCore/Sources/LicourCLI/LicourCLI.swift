@@ -78,6 +78,7 @@ struct LicourCLIMain {
           licour bottle show <id-or-name>
           licour bottle set-engine <bottle-id-or-name> <engine-id>
           licour bottle set-live-aot <bottle-id-or-name> on|off
+          licour bottle reuse <source-bottle> <target-bottle>
           licour bottle delete <id-or-name>   # remove from index only
 
           licour aot status
@@ -763,6 +764,24 @@ struct LicourCLIMain {
                 bottle.configuration.liveAOTEnabled = (flag == "on" || flag == "true")
                 try await manager.updateBottle(bottle)
                 print("Bottle '\(bottle.name)' Live AOT Recompiler: \(bottle.configuration.liveAOTEnabled ? "ON" : "OFF")")
+                return 0
+
+            case "reuse":
+                let pos = positionalArgs(in: Array(subArgs.dropFirst()), valueFlags: [])
+                guard pos.count >= 2 else {
+                    fputs("Usage: licour bottle reuse <source-bottle> <target-bottle>\n", stderr)
+                    return 1
+                }
+                guard let src = try await manager.bottle(idOrName: pos[0]) else {
+                    fputs("Source bottle '\(pos[0])' not found.\n", stderr)
+                    return 1
+                }
+                guard let dst = try await manager.bottle(idOrName: pos[1]) else {
+                    fputs("Target bottle '\(pos[1])' not found.\n", stderr)
+                    return 1
+                }
+                let report = try BottleAssetReuseService().reuseAssets(from: src, to: dst)
+                print("Reused from '\(src.name)' -> '\(dst.name)': steam=\(report.steamCloned), appData=\(report.appDataItemsCloned.count), apfs=\(report.usedAPFSClone)")
                 return 0
 
             default:
