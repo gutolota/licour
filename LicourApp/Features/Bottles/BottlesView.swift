@@ -108,9 +108,27 @@ struct BottlesView: View {
                 }
 
                 if appState.installedEngines.first(where: { $0.id == appState.selectedCreateEngineID })?.effectiveArchitecture == .arm64 {
-                    Label("Experimental: only DXMT; Steam must be installed in this bottle", systemImage: "exclamationmark.triangle")
+                    Label("ARM64 + FEX: supports DXMT, bundled D3DMetal/DXVK, and Live AOT Recompiler.", systemImage: "bolt.circle")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.secondary)
+                }
+
+                let seedCandidates = appState.bottleStatuses
+                    .filter { $0.isAccessibleOnDisk && appState.steamService.isSteamInstalled(in: $0.bottle) }
+                    .map(\.bottle)
+                if !seedCandidates.isEmpty {
+                    HStack(spacing: 12) {
+                        Picker("Base Layer (APFS)", selection: $appState.selectedSeedBottleID) {
+                            Text("Fresh (empty)").tag(UUID?.none)
+                            ForEach(seedCandidates) { src in
+                                Text("Inherit Steam & data from \(src.name) (0 B)").tag(UUID?.some(src.id))
+                            }
+                        }
+                        .frame(maxWidth: 420)
+                        Text("Reuses Steam client, login & game AppData via APFS copy-on-write without touching Windows system files.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 HStack(spacing: 12) {
@@ -173,6 +191,13 @@ struct BottlesView: View {
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
                                             .background(.blue.opacity(0.15), in: Capsule())
+                                    }
+                                    if let layer = BottleAssetReuseService.layerMetadata(for: bottle) {
+                                        Text("Layered from \(layer.baseBottleName)")
+                                            .font(.caption2)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(.purple.opacity(0.15), in: Capsule())
                                     }
                                     if !status.isAccessibleOnDisk {
                                         Text("Offline")

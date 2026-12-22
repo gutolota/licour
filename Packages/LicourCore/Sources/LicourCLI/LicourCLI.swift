@@ -662,9 +662,9 @@ struct LicourCLIMain {
                 return 0
 
             case "create":
-                let pos = positionalArgs(in: subArgs, valueFlags: ["--recipe", "--engine", "--dir", "--path"])
+                let pos = positionalArgs(in: subArgs, valueFlags: ["--recipe", "--engine", "--dir", "--path", "--from"])
                 guard let name = pos.first else {
-                    fputs("Usage: licour bottle create <name> [--recipe <id>] [--engine <id>] [--dir <custom-path>]\n", stderr)
+                    fputs("Usage: licour bottle create <name> [--recipe <id>] [--engine <id>] [--dir <custom-path>] [--from <base-bottle>]\n", stderr)
                     return 1
                 }
                 var recipe: BottleRecipe?
@@ -680,13 +680,32 @@ struct LicourCLIMain {
                     }
                 }
                 let customDir = optionValue("--dir", in: subArgs).map { URL(fileURLWithPath: $0, isDirectory: true) }
-                let engineID = try await EngineManager().engineForNewBottle(id: optionValue("--engine", in: subArgs))?.id
-                let bottle = try await manager.createBottle(
+                let resolvedEngine = try await EngineManager().engineForNewBottle(id: optionValue("--engine", in: subArgs))
+                var bottle = try await manager.createBottle(
                     name: name,
                     customDirectory: customDir,
                     recipe: recipe,
-                    engineID: engineID
+                    engineID: resolvedEngine?.id
                 )
+                if let resolvedEngine {
+                    bottle.configuration.engineArchitecture = resolvedEngine.effectiveArchitecture
+                    if resolvedEngine.effectiveArchitecture == .arm64 {
+                        var steamOpts = bottle.configuration.steamOptions ?? SteamBottleOptions()
+                        steamOpts.disableCEFGPUAcceleration = true
+                        bottle.configuration.steamOptions = steamOpts
+                    }
+                    bottle = try await manager.updateBottle(bottle)
+                }
+                if let baseQuery = optionValue("--from", in: subArgs) {
+                    guard let baseBottle = try await manager.bottle(idOrName: baseQuery) else {
+                        fputs("Base bottle '\(baseQuery)' not found.\n", stderr)
+                        return 1
+                    }
+                    let report = try BottleAssetReuseService().reuseAssets(from: baseBottle, to: bottle)
+                    print("Bottle created: \(bottle.name) (\(bottle.id.uuidString)) -> \(bottle.path.path)")
+                    print("Layered from '\(baseBottle.name)' via APFS CoW: \(report.summary)")
+                    return 0
+                }
                 print("Bottle created: \(bottle.name) (\(bottle.id.uuidString)) -> \(bottle.path.path)")
                 return 0
 

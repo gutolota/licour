@@ -212,13 +212,17 @@ public actor SteamIntegrationService {
         try Self.requireSteamSignIn(engine, bottle: bottle)
         let d3dmetalURL = try await launchLayer(for: gameRecipe)
         let steamExe = steamExecutableURL(in: bottle)
-        let baseArgs = bottle.configuration.steamOptions?.effectiveLaunchArguments
-            ?? []
+        let launchArgs = Self.effectiveSteamLaunchArguments(
+            for: bottle,
+            engine: engine,
+            gameRecipe: gameRecipe,
+            extraArguments: extraArguments
+        )
         let request = LaunchRequest(
             bottle: bottle,
             engine: engine,
             executable: steamExe.path,
-            arguments: baseArgs + extraArguments,
+            arguments: launchArgs,
             gameRecipe: gameRecipe,
             workingDirectory: steamExe.deletingLastPathComponent(),
             useRosetta: useRosetta,
@@ -228,6 +232,25 @@ public actor SteamIntegrationService {
         return try await supervisor.withInternalMaintenance(bottle: bottle) {
             try await supervisor.launch(request)
         }
+    }
+
+    /// Computes effective Steam launch arguments, automatically adding `-cef-disable-gpu` on
+    /// ARM64 + D3DMetal where Chromium's GPU subprocess triggers illegal instructions under FEX.
+    public static func effectiveSteamLaunchArguments(
+        for bottle: Bottle,
+        engine: InstalledEngine,
+        gameRecipe: GameRecipe? = nil,
+        extraArguments: [String] = []
+    ) -> [String] {
+        var args = bottle.configuration.steamOptions?.effectiveLaunchArguments ?? []
+        let effectiveBackend = gameRecipe?.graphicsBackend ?? bottle.configuration.graphicsBackend
+        if engine.effectiveArchitecture == .arm64,
+           effectiveBackend == .d3dmetal,
+           !args.contains("-cef-disable-gpu"),
+           !extraArguments.contains("-cef-disable-gpu") {
+            args.append("-cef-disable-gpu")
+        }
+        return args + extraArguments
     }
 
     /// Opens Steam's uninstall confirmation in the game's own bottle. Licour leaves files untouched.

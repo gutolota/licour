@@ -377,6 +377,7 @@ public final class LicourAppState {
     public var newBottleName: String = ""
     public var selectedRecipeID: String = "steam"
     public var selectedCreateEngineID: String = ""
+    public var selectedSeedBottleID: UUID?
     public var customBottleDirectory: URL?
     public var initializePrefixOnCreate: Bool = true
     public var selectedBottleID: UUID?
@@ -530,6 +531,11 @@ public final class LicourAppState {
             }
             if selectedBottleID == nil || !bottleStatuses.contains(where: { $0.bottle.id == selectedBottleID }) {
                 selectedBottleID = bottleStatuses.first?.bottle.id
+            }
+            if selectedSeedBottleID == nil {
+                selectedSeedBottleID = bottleStatuses.first(where: {
+                    $0.isAccessibleOnDisk && steamService.isSteamInstalled(in: $0.bottle)
+                })?.bottle.id
             }
 
             let store = currentRecipeStore()
@@ -920,22 +926,43 @@ public final class LicourAppState {
 
         do {
             let engine = try await engineManager.engineForNewBottle(id: engineID)
-            let bottle = try await bottleManager.createBottle(
+            var bottle = try await bottleManager.createBottle(
                 name: name,
                 customDirectory: customDir,
                 recipe: recipe,
                 engineID: engine?.id
             )
+            if engine?.effectiveArchitecture == .arm64 {
+                var steamOpts = bottle.configuration.steamOptions ?? SteamBottleOptions()
+                steamOpts.disableCEFGPUAcceleration = true
+                bottle.configuration.steamOptions = steamOpts
+                bottle = try await bottleManager.updateBottle(bottle)
+            }
 
             if initializePrefixOnCreate, let engine {
                 busyMessage = String(localized: "Initializing prefix (wineboot -u)…")
                 try await recipeEngine.initializePrefix(bottle: bottle, engine: engine)
             }
 
+            var reuseNote = ""
+            if let seedID = selectedSeedBottleID,
+               let seedBottle = bottleStatuses.first(where: { $0.bottle.id == seedID && $0.isAccessibleOnDisk })?.bottle,
+               seedBottle.id != bottle.id {
+                let destinationBottle = bottle
+                busyMessage = String(localized: "Cloning Steam & game data from '\(seedBottle.name)' (APFS)…")
+                let report = try await steamService.withIdleBottles(seedBottle, destinationBottle) {
+                    try BottleAssetReuseService().reuseAssets(from: seedBottle, to: destinationBottle)
+                }
+                if report.steamCloned || !report.appDataItemsCloned.isEmpty {
+                    let kind = report.usedAPFSClone ? "APFS CoW, 0 B" : "copy"
+                    reuseNote = " Inherited Steam & \(report.appDataItemsCloned.count) AppData item(s) from '\(seedBottle.name)' (\(kind))."
+                }
+            }
+
             newBottleName = ""
             customBottleDirectory = nil
             selectedBottleID = bottle.id
-            statusMessage = String(localized: "Bottle '\(bottle.name)' created.")
+            statusMessage = String(localized: "Bottle '\(bottle.name)' created.") + reuseNote
             lastError = nil
             await refreshRuntimeState()
         } catch {

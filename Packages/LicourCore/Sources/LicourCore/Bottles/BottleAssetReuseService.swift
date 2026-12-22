@@ -20,6 +20,15 @@ public enum BottleAssetReuseError: Error, LocalizedError, Sendable {
     }
 }
 
+public struct BottleLayerMetadata: Codable, Sendable, Equatable {
+    public let baseBottleID: UUID
+    public let baseBottleName: String
+    public let clonedAt: Date
+    public let steamCloned: Bool
+    public let appDataItemsCloned: [String]
+    public let usedAPFSClone: Bool
+}
+
 public struct BottleReuseReport: Sendable, Equatable {
     public let steamCloned: Bool
     public let appDataItemsCloned: [String]
@@ -29,6 +38,14 @@ public struct BottleReuseReport: Sendable, Equatable {
         self.steamCloned = steamCloned
         self.appDataItemsCloned = appDataItemsCloned
         self.usedAPFSClone = usedAPFSClone
+    }
+
+    public var summary: String {
+        var parts: [String] = []
+        if steamCloned { parts.append("Steam client + login/config") }
+        if !appDataItemsCloned.isEmpty { parts.append("\(appDataItemsCloned.count) game AppData folder(s)") }
+        let mode = usedAPFSClone ? "APFS CoW (0 B)" : "copy"
+        return parts.isEmpty ? "no reusable items found" : "\(parts.joined(separator: " + ")) via \(mode)"
     }
 }
 
@@ -110,11 +127,37 @@ public struct BottleAssetReuseService: Sendable {
             }
         }
 
+        if steamCloned || !clonedAppData.isEmpty {
+            let meta = BottleLayerMetadata(
+                baseBottleID: source.id,
+                baseBottleName: source.name,
+                clonedAt: Date(),
+                steamCloned: steamCloned,
+                appDataItemsCloned: clonedAppData,
+                usedAPFSClone: usedAPFS
+            )
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.dateEncodingStrategy = .iso8601
+            if let data = try? encoder.encode(meta) {
+                try? data.write(to: destination.path.appendingPathComponent("licour-layer.json"), options: .atomic)
+            }
+        }
+
         return BottleReuseReport(
             steamCloned: steamCloned,
             appDataItemsCloned: clonedAppData,
             usedAPFSClone: usedAPFS
         )
+    }
+
+    /// Reads the APFS layer inheritance metadata for `bottle`, if it was seeded from another bottle.
+    public static func layerMetadata(for bottle: Bottle) -> BottleLayerMetadata? {
+        let url = bottle.path.appendingPathComponent("licour-layer.json")
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(BottleLayerMetadata.self, from: data)
     }
 
     private func cleanEphemeralSteamFiles(in steamDir: URL) {

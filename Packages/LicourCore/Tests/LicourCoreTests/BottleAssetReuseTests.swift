@@ -53,5 +53,67 @@ struct BottleAssetReuseTests {
         // Destination architecture registry untouched!
         let dstReg = try String(contentsOf: dstPath.appendingPathComponent("system.reg"), encoding: .utf8)
         #expect(dstReg == "arm64-reg")
+
+        // Layer provenance metadata written cleanly
+        let layer = try #require(BottleAssetReuseService.layerMetadata(for: dstBottle))
+        #expect(layer.baseBottleID == srcBottle.id)
+        #expect(layer.baseBottleName == "Steam x86")
+        #expect(layer.steamCloned == true)
+    }
+
+    @Test
+    func autoDisablesSteamCEFGPUOnARM64D3DMetalOnly() {
+        let root = URL(fileURLWithPath: "/tmp/engine", isDirectory: true)
+        let arm64Engine = InstalledEngine(
+            id: "metalsharp-16",
+            name: "MetalSharp",
+            version: "16.0",
+            kind: .wineCX,
+            source: .localImport,
+            rootURL: root,
+            wineBinaryURL: root.appendingPathComponent("bin/wine"),
+            architecture: .arm64
+        )
+        let x86Engine = InstalledEngine(
+            id: "licour-wine-x86",
+            name: "Licour Wine",
+            version: "26.3.0-2",
+            kind: .wineCX,
+            source: .localImport,
+            rootURL: root,
+            wineBinaryURL: root.appendingPathComponent("bin/wine"),
+            architecture: .x86_64
+        )
+        let d3dBottle = Bottle(
+            name: "ARM64 D3DMetal",
+            path: URL(fileURLWithPath: "/tmp/b1", isDirectory: true),
+            configuration: BottleConfiguration(
+                graphicsBackend: .d3dmetal,
+                steamOptions: SteamBottleOptions(disableCEFGPUAcceleration: false),
+                engineArchitecture: .arm64
+            )
+        )
+        let dxmtBottle = Bottle(
+            name: "ARM64 DXMT",
+            path: URL(fileURLWithPath: "/tmp/b2", isDirectory: true),
+            configuration: BottleConfiguration(
+                graphicsBackend: .dxmt,
+                steamOptions: SteamBottleOptions(disableCEFGPUAcceleration: false),
+                engineArchitecture: .arm64
+            )
+        )
+
+        let arm64D3DArgs = SteamIntegrationService.effectiveSteamLaunchArguments(for: d3dBottle, engine: arm64Engine)
+        #expect(arm64D3DArgs.contains("-cef-disable-gpu"))
+
+        // No duplicate when already requested via bottle option
+        var alreadyDisabled = d3dBottle
+        alreadyDisabled.configuration.steamOptions = SteamBottleOptions(disableCEFGPUAcceleration: true)
+        let dedupArgs = SteamIntegrationService.effectiveSteamLaunchArguments(for: alreadyDisabled, engine: arm64Engine)
+        #expect(dedupArgs.filter { $0 == "-cef-disable-gpu" }.count == 1)
+
+        // x86_64 + D3DMetal and ARM64 + DXMT are unaffected
+        #expect(!SteamIntegrationService.effectiveSteamLaunchArguments(for: d3dBottle, engine: x86Engine).contains("-cef-disable-gpu"))
+        #expect(!SteamIntegrationService.effectiveSteamLaunchArguments(for: dxmtBottle, engine: arm64Engine).contains("-cef-disable-gpu"))
     }
 }
