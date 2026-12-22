@@ -1,6 +1,6 @@
 # Runtime sources: what Licour gets from where
 
-**Current (2026-12-21):** new x86_64 bottles prefer [Licour Wine 26.3.0-1](https://github.com/gutolota/licour/releases/tag/wine-cx26.3.0-1) from the CodeWeavers public Wine sources. The release includes original sources, patches, build kit, runtime sources, Mono and Gecko sources. Catalog install verifies both the engine and [DXMT v0.80 builtin](https://github.com/3Shain/dxmt/releases/tag/v0.80) (`8f260e36b5739e68f3bad613381441385c4dc7b85b78ba8de653d5a6a264529d`) and stages DXMT privately outside `lib/wine`. Manual layer selection takes priority. The Windows profile is `drive_c/users/crossover`. MetalSharp-Wine remains the opt-in arm64 engine. Existing bottles are not migrated.
+**Current (2026-12-21):** new x86_64 bottles prefer [Licour Wine 26.3.0-2](https://github.com/gutolota/licour/releases/tag/wine-cx26.3.0-2) from the CodeWeavers public Wine sources. The release includes original sources, patches, build kit, runtime sources, Mono and Gecko sources. Catalog install verifies both the engine and [DXMT v0.80 builtin](https://github.com/3Shain/dxmt/releases/tag/v0.80) (`8f260e36b5739e68f3bad613381441385c4dc7b85b78ba8de653d5a6a264529d`) and stages DXMT privately outside `lib/wine`. Manual layer selection takes priority. The Windows profile is `drive_c/users/crossover`. MetalSharp-Wine remains the opt-in arm64 engine. Existing bottles are not migrated.
 
 The 0.3.0 DMG includes the runtime and the optional [D3DMetal evaluation package](d3dmetal.md). Earlier packaging descriptions below are historical.
 

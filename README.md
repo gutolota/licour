@@ -123,7 +123,7 @@ licour engine download licour-wine-x86_64-cx26 --path Recipes
 licour engine list                            # note the engine id
 ```
 
-New x86_64 bottles prefer **[Licour Wine 26.3.0-1](https://github.com/gutolota/licour/releases/tag/wine-cx26.3.0-1)** when installed. Steam one-click downloads it if no x86_64 engine is installed. Includes Wine Mono and Wine Gecko; the catalog also installs a separate, checksum-pinned DXMT v0.80 per engine. Manual imports need a separate DXMT installation. This build has no Vulkan, OpenCL or GStreamer. Keep existing bottles on their original engine. Sikarugir remains available as a fallback.
+New x86_64 bottles prefer **[Licour Wine 26.3.0-2](https://github.com/gutolota/licour/releases/tag/wine-cx26.3.0-2)** when installed. Steam one-click downloads it if no x86_64 engine is installed, or if the only Licour Wine is 26.3.0-1. Licour refuses to start Steam on 26.3.0-1, whose sign-in screen never finishes loading; install 26.3.0-2 and select it for that bottle. Includes Wine Mono and Wine Gecko; the catalog also installs a separate, checksum-pinned DXMT v0.80 per engine. Manual imports need a separate DXMT installation. This build has no Vulkan, OpenCL or GStreamer. Keep existing bottles on their original engine. Sikarugir remains available as a fallback.
 
 To use an archive you already have:
 

@@ -9,9 +9,12 @@ public enum SteamIntegrationError: Error, LocalizedError, Sendable {
     case gameNotFound(appID: Int)
     case invalidSteamLibrary(URL)
     case incompleteD3DMetalLayer
+    case engineCannotSignIn(bottleName: String, engineVersion: String)
 
     public var errorDescription: String? {
         switch self {
+        case .engineCannotSignIn(let bottleName, let version):
+            return "Licour Wine \(version) cannot sign in to Steam. Install Licour Wine 26.3.0-2 or later in Engines, then select it for bottle '\(bottleName)'."
         case .steamNotInstalled(let bottle):
             return "Steam (steam.exe) not found in bottle '\(bottle.name)' at \(bottle.defaultSteamDirectoryURL.path)."
         case .noSteamBottleAvailable:
@@ -164,6 +167,13 @@ public actor SteamIntegrationService {
         return engine
     }
 
+    /// Every Steam launch path ends in `launchPreparedSteam`; refuse an engine known to hang sign-in.
+    private static func requireSteamSignIn(_ engine: InstalledEngine, bottle: Bottle) throws {
+        guard !engine.isKnownBrokenLicourWine else {
+            throw SteamIntegrationError.engineCannotSignIn(bottleName: bottle.name, engineVersion: engine.version)
+        }
+    }
+
     /// Launches `steam.exe` inside `bottle` with configured Steam stability flags and optional recipe overrides.
     @discardableResult
     public func launchSteam(
@@ -176,6 +186,7 @@ public actor SteamIntegrationService {
         guard isSteamInstalled(in: bottle) else {
             throw SteamIntegrationError.steamNotInstalled(bottle)
         }
+        if let engine { try Self.requireSteamSignIn(engine, bottle: bottle) }
         _ = try await launchLayer(for: gameRecipe)
         let resolvedEngine: InstalledEngine
         if let engine {
@@ -198,6 +209,7 @@ public actor SteamIntegrationService {
         gameRecipe: GameRecipe?, useRosetta: Bool
     ) async throws -> ManagedProcessInfo {
         guard isSteamInstalled(in: bottle) else { throw SteamIntegrationError.steamNotInstalled(bottle) }
+        try Self.requireSteamSignIn(engine, bottle: bottle)
         let d3dmetalURL = try await launchLayer(for: gameRecipe)
         let steamExe = steamExecutableURL(in: bottle)
         let baseArgs = bottle.configuration.steamOptions?.effectiveLaunchArguments

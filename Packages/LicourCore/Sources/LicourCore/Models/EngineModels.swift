@@ -136,9 +136,22 @@ public struct InstalledEngine: Codable, Sendable, Equatable, Identifiable {
     public static let licourWineID = "licour-wine-x86_64-cx26"
     var isLicourWine: Bool { catalogID == Self.licourWineID && effectiveArchitecture == .x86_64 }
 
+    /// Licour Wine 26.3.0-1 passes garbage upper bits in BOOLEAN syscall arguments, so
+    /// GetLogicalDrives never returns and Steam sign-in loads forever. Fixed in 26.3.0-2.
+    public var isKnownBrokenLicourWine: Bool { isLicourWine && version == "26.3.0-1" }
+
     /// New bottles prefer the catalog build. Existing bottles retain their original lookup order.
     public static func preferredForNewBottle(in engines: [InstalledEngine]) -> InstalledEngine? {
-        engines.first { $0.isLicourWine } ?? implicitDefault(in: engines)
+        let usable = engines.filter { !$0.isKnownBrokenLicourWine }
+        return usable.first { $0.isLicourWine } ?? implicitDefault(in: usable)
+    }
+
+    /// Steam one-click downloads the catalog build when nothing usable is installed, or when the
+    /// user's only Licour Wine is the build that cannot sign in to Steam.
+    public static func shouldDownloadLicourWineForSteam(in engines: [InstalledEngine]) -> Bool {
+        guard preferredForNewBottle(in: engines) != nil else { return true }
+        return engines.contains { $0.isKnownBrokenLicourWine }
+            && !engines.contains { $0.isLicourWine && !$0.isKnownBrokenLicourWine }
     }
 
     /// Fallback for existing bottles with no binding. Don't let a new install displace a legacy engine.

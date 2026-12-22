@@ -610,7 +610,7 @@ public final class LicourAppState {
             isProvisioningSteam = false
             busyMessage = nil
         }
-        if InstalledEngine.preferredForNewBottle(in: installedEngines) == nil,
+        if InstalledEngine.shouldDownloadLicourWineForSteam(in: installedEngines),
            let entry = catalogEntries.first(where: { $0.id == InstalledEngine.licourWineID }) {
             await downloadCatalogItem(entry)
         }

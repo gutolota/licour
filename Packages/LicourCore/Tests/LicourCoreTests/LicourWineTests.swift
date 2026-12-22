@@ -19,6 +19,22 @@ import Testing
         #expect(InstalledEngine.preferredForNewBottle(in: [arm, old]) == old)
         #expect(InstalledEngine.implicitDefault(in: all) == old)
         #expect(InstalledEngine.implicitDefault(in: all, architecture: .arm64) == arm)
+        // 26.3.0-1 hangs Steam sign-in (BOOLEAN syscall args); new bottles must not pick it.
+        func licour(_ version: String) -> InstalledEngine {
+            InstalledEngine(id: "lw-" + version, name: "Licour Wine", version: version, kind: .wineCX,
+                source: .catalogDownload, rootURL: root, wineBinaryURL: root.appendingPathComponent("bin/wine"),
+                architecture: .x86_64, catalogID: InstalledEngine.licourWineID)
+        }
+        let broken = licour("26.3.0-1"), fixed = licour("26.3.0-2")
+        #expect(broken.isKnownBrokenLicourWine && !fixed.isKnownBrokenLicourWine)
+        #expect(InstalledEngine.preferredForNewBottle(in: [broken]) == nil)
+        #expect(InstalledEngine.preferredForNewBottle(in: [old, broken]) == old)
+        #expect(InstalledEngine.preferredForNewBottle(in: [broken, old, fixed]) == fixed)
+        #expect(InstalledEngine.shouldDownloadLicourWineForSteam(in: []))
+        #expect(InstalledEngine.shouldDownloadLicourWineForSteam(in: [broken]))
+        #expect(InstalledEngine.shouldDownloadLicourWineForSteam(in: [old, broken]))
+        #expect(!InstalledEngine.shouldDownloadLicourWineForSteam(in: [old]))
+        #expect(!InstalledEngine.shouldDownloadLicourWineForSteam(in: [broken, fixed]))
         let request = LaunchRequest(bottle: Bottle(name: "cx", path: root), engine: cx, executable: "cmd")
         let env = WineProcessSupervisor().buildEnvironment(for: request, inheriting: ["CX_REPORT_REAL_USERNAME": "1"])
         #expect(env["CX_REPORT_REAL_USERNAME"] == nil)
@@ -80,9 +96,10 @@ import Testing
         let entries = try EngineCatalogStore(recipesDirectory: repo.appendingPathComponent("Recipes")).loadCatalog().entries
         let cx = try #require(entries.first { $0.id == "licour-wine-x86_64-cx26" })
         #expect(cx.kind == .wineCX && cx.category == .engine)
-        #expect(cx.downloadURL?.absoluteString == "https://github.com/gutolota/licour/releases/download/wine-cx26.3.0-1/licour-wine-x86_64-cx26.3.0.tar.xz")
+        #expect(cx.downloadURL?.absoluteString == "https://github.com/gutolota/licour/releases/download/wine-cx26.3.0-2/licour-wine-x86_64-cx26.3.0-2.tar.xz")
         #expect(cx.sha256?.count == 64)
-        #expect(cx.sourceURL?.lastPathComponent == "wine-cx26.3.0-1")
+        #expect(cx.sourceURL?.lastPathComponent == "wine-cx26.3.0-2")
+        #expect(cx.version == "26.3.0-2")
         #expect(entries.contains { $0.id == "wine-sikarugir-11" })
         #expect(entries.contains { $0.id == "metalsharp-wine-16-arm64" })
     }

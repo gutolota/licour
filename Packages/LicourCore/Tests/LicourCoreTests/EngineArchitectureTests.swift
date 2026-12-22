@@ -66,6 +66,32 @@ struct EngineArchitectureTests {
         }
     }
 
+    /// Licour Wine 26.3.0-1 never finishes Steam sign-in: refuse with an actionable error before spawning.
+    @Test
+    func steamRefusesLicourWineWithBrokenSignIn() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("licour-broken-cx-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = LicourPaths(baseDirectory: root)
+        let wine = root.appendingPathComponent("e/bin/wine")
+        try FileManager.default.createDirectory(at: wine.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(Self.x86Header).write(to: wine)
+        let broken = InstalledEngine(id: "lw1", name: "Licour Wine x86_64", version: "26.3.0-1", kind: .wineCX,
+            source: .catalogDownload, rootURL: root.appendingPathComponent("e"), wineBinaryURL: wine,
+            architecture: .x86_64, catalogID: InstalledEngine.licourWineID)
+        var bottle = Bottle(name: "Steam", path: root.appendingPathComponent("b"))
+        bottle.configuration.engineID = broken.id
+        let steam = bottle.defaultSteamDirectoryURL
+        try FileManager.default.createDirectory(at: steam, withIntermediateDirectories: true)
+        try Data().write(to: steam.appendingPathComponent("steam.exe"))
+        let service = SteamIntegrationService(paths: paths, engineManager: EngineManager(paths: paths))
+        do {
+            _ = try await service.launchSteam(in: bottle, engine: broken)
+            Issue.record("Launched Steam on Licour Wine 26.3.0-1")
+        } catch SteamIntegrationError.engineCannotSignIn(let name, let version) {
+            #expect(name == "Steam" && version == "26.3.0-1")
+        }
+    }
+
     static let arm64Header: [UInt8] = [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00, 0x00, 0x01]
     static let x86Header: [UInt8] = [0xcf, 0xfa, 0xed, 0xfe, 0x07, 0x00, 0x00, 0x01]
 

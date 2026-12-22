@@ -6,10 +6,10 @@ Licence facts were checked on 2026-12-20 against the upstream `LICENSE`/`COPYING
 licence API and, for the arm64 engine, the licence files inside the v16.0 release. Where a licence could
 not be confirmed, this file says **licence to be confirmed** instead of guessing.
 
-## Licour Wine x86_64 26.3.0-1
+## Licour Wine x86_64 26.3.0-2
 
-[Separate engine release and corresponding sources](https://github.com/gutolota/licour/releases/tag/wine-cx26.3.0-1):
-Wine authors and CodeWeavers, Wine subtree from CrossOver 26.3.0 with three Licour patches
+[Separate engine release and corresponding sources](https://github.com/gutolota/licour/releases/tag/wine-cx26.3.0-2):
+Wine authors and CodeWeavers, Wine subtree from CrossOver 26.3.0 with four Licour patches
 (LGPL-2.1-or-later). See the build kit for patches, scripts, Wine AUTHORS and licence texts.
 The unmodified shared Wine Mono 10.4.1 and Wine Gecko 2.47.4 addons retain their component
 licences (MIT, LGPL, MPL and others; see `share/licour-source/licenses` and the two source archives).

@@ -4,14 +4,14 @@
     {
       "id": "licour-wine-x86_64-cx26",
       "name": "Licour Wine x86_64",
-      "version": "26.3.0-1",
+      "version": "26.3.0-2",
       "category": "engine",
       "kind": "wineCX",
-      "downloadURL": "https://github.com/gutolota/licour/releases/download/wine-cx26.3.0-1/licour-wine-x86_64-cx26.3.0.tar.xz",
-      "sha256": "cc8d32a912524d3ba45d53908e2d354a56b95f2a398ff3c9e498686b17f615c4",
+      "downloadURL": "https://github.com/gutolota/licour/releases/download/wine-cx26.3.0-2/licour-wine-x86_64-cx26.3.0-2.tar.xz",
+      "sha256": "da602d15324074ea855e2351274b07e7b8b27085dc1c61969dd7f17e12cd7cf5",
       "license": "LGPL-2.1-or-later",
       "authors": "Wine authors, CodeWeavers and Licour contributors; Wine Mono and Gecko contributors (separate component licenses)",
-      "sourceURL": "https://github.com/gutolota/licour/releases/tag/wine-cx26.3.0-1",
+      "sourceURL": "https://github.com/gutolota/licour/releases/tag/wine-cx26.3.0-2",
       "notes": "Default for new x86_64 bottles. Built from CrossOver 26.3.0 Wine sources with Licour patches. Includes Wine Mono and Gecko. Downloads DXMT v0.80 separately. Requires the Licour runtime and Rosetta on Apple Silicon. No Vulkan, OpenCL or GStreamer."
     },
     {
