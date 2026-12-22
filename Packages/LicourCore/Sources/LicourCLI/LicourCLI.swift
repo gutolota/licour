@@ -865,8 +865,52 @@ struct LicourCLIMain {
                 return 1
             }
 
+        case "profiles":
+            let service = CommunityAOTProfileService(paths: paths)
+            let profiles = service.listLocalProfiles()
+            let uploadText = service.configuration.isRemoteActive ? "enabled" : "disabled (local profiles only)"
+            print("Community AOT Telemetry Upload: \(uploadText)")
+            print("Local Profiles (\(profiles.count)): \(paths.aotProfilesDirectory.path)")
+            for p in profiles {
+                print("  - \(p.moduleName) (\(p.peSHA16)): \(p.hotRVAs.count) hot RVAs, \(p.quarantinedRVAs.count) quarantined [lifter \(p.lifterVersion)]")
+            }
+            return 0
+
+        case "export-profile":
+            let pos = positionalArgs(in: Array(args.dropFirst()), valueFlags: [])
+            guard pos.count >= 2 else {
+                fputs("Usage: licour aot export-profile <module-or-sha> <out.licourprofile.json>\n", stderr)
+                return 1
+            }
+            let service = CommunityAOTProfileService(paths: paths)
+            do {
+                let outURL = URL(fileURLWithPath: pos[1])
+                let prof = try service.exportProfile(forModuleOrSHA: pos[0], to: outURL)
+                print("Exported anonymous profile for '\(prof.moduleName)' (\(prof.peSHA16)): \(prof.hotRVAs.count) hot RVAs, \(prof.quarantinedRVAs.count) quarantined -> \(outURL.path)")
+                return 0
+            } catch {
+                fputs("Error exporting profile: \(error.localizedDescription)\n", stderr)
+                return 1
+            }
+
+        case "import-profile":
+            let pos = positionalArgs(in: Array(args.dropFirst()), valueFlags: [])
+            guard let src = pos.first else {
+                fputs("Usage: licour aot import-profile <file.licourprofile.json>\n", stderr)
+                return 1
+            }
+            let service = CommunityAOTProfileService(paths: paths)
+            do {
+                let prof = try service.importProfile(from: URL(fileURLWithPath: src))
+                print("Imported community profile for '\(prof.moduleName)' (\(prof.peSHA16)): \(prof.hotRVAs.count) hot RVAs, \(prof.quarantinedRVAs.count) quarantined.")
+                return 0
+            } catch {
+                fputs("Error importing profile: \(error.localizedDescription)\n", stderr)
+                return 1
+            }
+
         default:
-            fputs("Usage: licour aot status | cache list | cache clear [--module <name>]\n", stderr)
+            fputs("Usage: licour aot status | cache list | cache clear [--module <name>] | profiles | export-profile <module> <out> | import-profile <file>\n", stderr)
             return 1
         }
     }

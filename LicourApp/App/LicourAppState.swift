@@ -245,6 +245,9 @@ public final class LicourAppState {
     public var liveAOTStatusByBottle: [UUID: LiveAOTDaemonStatus] = [:]
     public var liveAOTCacheEntries: [LiveAOTCacheEntry] = []
     public var liveAOTToolchainAvailable: Bool = false
+    public var localCommunityProfiles: [CommunityAOTProfile] = []
+    /// Community AOT telemetry defaults to strictly disabled (no network traffic).
+    public let communityTelemetryConfig = CommunityTelemetryConfiguration(uploadEnabled: false, endpointURL: nil)
 
     // Library state
     let gameLaunchGate = BottleLaunchGate()
@@ -552,6 +555,10 @@ public final class LicourAppState {
         let aot = supervisor.liveAOTSupervisor
         liveAOTToolchainAvailable = aot.resolvedToolchain() != nil
         liveAOTCacheEntries = aot.listCacheEntries()
+        localCommunityProfiles = CommunityAOTProfileService(
+            paths: paths,
+            configuration: communityTelemetryConfig
+        ).listLocalProfiles()
         var byBottle: [UUID: LiveAOTDaemonStatus] = [:]
         for status in bottleStatuses {
             if let st = aot.status(for: status.bottle.id) {
@@ -559,6 +566,44 @@ public final class LicourAppState {
             }
         }
         liveAOTStatusByBottle = byBottle
+    }
+
+    public func exportCommunityAOTProfile(for entry: LiveAOTCacheEntry) {
+        let panel = NSSavePanel()
+        panel.title = "Export Anonymous AOT Profile"
+        panel.message = "Exports only PE SHA-256 and hot/quarantined RVA offsets (no game code or personal data)."
+        let stem = URL(fileURLWithPath: entry.moduleName).deletingPathExtension().lastPathComponent
+        panel.nameFieldStringValue = "\(stem)-\(entry.peSHA16).licourprofile.json"
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let service = CommunityAOTProfileService(paths: paths, configuration: communityTelemetryConfig)
+            let prof = try service.exportProfile(forModuleOrSHA: entry.peSHA16, to: url)
+            statusMessage = "Exported anonymous profile for \(prof.moduleName) (\(prof.hotRVAs.count) hot RVAs)."
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription.forDisplay
+        }
+    }
+
+    public func importCommunityAOTProfile() {
+        let panel = NSOpenPanel()
+        panel.title = "Import Community AOT Profile (.licourprofile.json)"
+        panel.message = "Select an anonymous .licourprofile.json file to seed local AOT compilation."
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let service = CommunityAOTProfileService(paths: paths, configuration: communityTelemetryConfig)
+            let prof = try service.importProfile(from: url)
+            statusMessage = "Imported profile for \(prof.moduleName) (\(prof.hotRVAs.count) hot RVAs, \(prof.quarantinedRVAs.count) quarantined)."
+            lastError = nil
+            refreshLiveAOTState()
+        } catch {
+            lastError = error.localizedDescription.forDisplay
+        }
     }
 
     public func clearLiveAOTCache(module: String? = nil) {

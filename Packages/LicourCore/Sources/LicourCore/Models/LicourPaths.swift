@@ -71,4 +71,8 @@ public struct LicourPaths: Sendable, Equatable {
     public var aotCacheDirectory: URL {
         cacheDirectory.appendingPathComponent("LiveAOT", isDirectory: true)
     }
+
+    public var aotProfilesDirectory: URL {
+        aotCacheDirectory.appendingPathComponent("profiles", isDirectory: true)
+    }
 }

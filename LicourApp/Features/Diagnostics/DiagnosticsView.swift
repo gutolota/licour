@@ -102,6 +102,9 @@ struct DiagnosticsView: View {
                     .font(.caption)
                     .foregroundStyle(appState.liveAOTToolchainAvailable ? .green : .secondary)
                     Spacer()
+                    Button("Import Profile…") { appState.importCommunityAOTProfile() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     Button("Refresh AOT") { appState.refreshLiveAOTState() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -109,6 +112,24 @@ struct DiagnosticsView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         .disabled(appState.liveAOTCacheEntries.isEmpty)
+                }
+
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.shield")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(
+                        appState.communityTelemetryConfig.isRemoteActive
+                            ? "Community Telemetry: Enabled (anonymous RVAs only)"
+                            : "Community Telemetry: Upload disabled (local .licourprofile.json export/import only)"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    if !appState.localCommunityProfiles.isEmpty {
+                        Text("· \(appState.localCommunityProfiles.count) local profile(s)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 let activeSessions = appState.liveAOTStatusByBottle.values.flatMap(\.sessions)
@@ -151,6 +172,11 @@ struct DiagnosticsView: View {
                                     (entry.baseDLLExists ? Color.green : Color.orange).opacity(0.16),
                                     in: Capsule()
                                 )
+                            Button("Export Profile…") {
+                                appState.exportCommunityAOTProfile(for: entry)
+                            }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
                             Button("Clear") {
                                 appState.clearLiveAOTCache(module: entry.moduleName)
                             }
