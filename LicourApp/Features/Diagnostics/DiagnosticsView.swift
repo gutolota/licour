@@ -102,6 +102,12 @@ struct DiagnosticsView: View {
                     .font(.caption)
                     .foregroundStyle(appState.liveAOTToolchainAvailable ? .green : .secondary)
                     Spacer()
+                    Button("Sync GitHub Profiles") {
+                        Task { await appState.syncCommunityAOTProfiles() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(appState.isBusy)
                     Button("Import Profile…") { appState.importCommunityAOTProfile() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -121,7 +127,7 @@ struct DiagnosticsView: View {
                     Text(
                         appState.communityTelemetryConfig.isRemoteActive
                             ? "Community Telemetry: Enabled (anonymous RVAs only)"
-                            : "Community Telemetry: Upload disabled (local .licourprofile.json export/import only)"
+                            : "Community Profiles: Auto-download from gutolota/licour-aot-profiles · Auto-upload disabled (manual GitHub share only)"
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -172,6 +178,11 @@ struct DiagnosticsView: View {
                                     (entry.baseDLLExists ? Color.green : Color.orange).opacity(0.16),
                                     in: Capsule()
                                 )
+                            Button("Share on GitHub…") {
+                                appState.shareCommunityAOTProfileOnGitHub(for: entry)
+                            }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
                             Button("Export Profile…") {
                                 appState.exportCommunityAOTProfile(for: entry)
                             }

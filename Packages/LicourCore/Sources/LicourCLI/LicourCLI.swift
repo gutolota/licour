@@ -909,8 +909,22 @@ struct LicourCLIMain {
                 return 1
             }
 
+        case "sync-profiles":
+            let service = CommunityAOTProfileService(paths: paths)
+            do {
+                let synced = try await service.syncCommunityProfiles()
+                print("Synced \(synced.count) community AOT profile(s) from \(service.configuration.profilesBaseURL.absoluteString):")
+                for p in synced {
+                    print("  - \(p.moduleName) (\(p.peSHA16)): \(p.hotRVAs.count) hot RVAs, \(p.quarantinedRVAs.count) quarantined")
+                }
+                return 0
+            } catch {
+                fputs("Error syncing community profiles: \(error.localizedDescription)\n", stderr)
+                return 1
+            }
+
         default:
-            fputs("Usage: licour aot status | cache list | cache clear [--module <name>] | profiles | export-profile <module> <out> | import-profile <file>\n", stderr)
+            fputs("Usage: licour aot status | cache list | cache clear [--module <name>] | profiles | sync-profiles | export-profile <module> <out> | import-profile <file>\n", stderr)
             return 1
         }
     }

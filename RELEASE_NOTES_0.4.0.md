@@ -20,12 +20,13 @@ Built on top of `v0.3.2`, Licour `0.4.0` introduces **Live Tiered AOT Recompilat
 - **Bundled D3DMetal & DXVK Unlocked on ARM64:** Engines like `MetalSharp-Wine 16.0` that ship bundled `d3dmetal-gptk4-beta4` or `dxvk` runtimes can now select **D3DMetal (Apple GPTK)** and **DXVK** directly in Bottles.
 - **MetalSharp Steam CEF Fix:** Automatically strips `-cef-disable-gpu` on ARM64 engines so MetalSharp's built-in `chromium_software_drawing` injects `--no-sandbox` into `steamwebhelper.exe` cleanly (eliminating `StorageService` `0x80000003` / `winedbg.exe` crash loops).
 
-### 🤝 Community AOT Profiles (`.licourprofile.json`) — Privacy-First, Upload Disabled by Default
-- **100% Anonymous & Legal:** Profiles contain **only** `pe_sha256`, `module_name`, `lifter_version`, `hot_rvas`, and `quarantined_rvas` — never game bytes, compiled binaries, local paths, or user IDs.
-- **Zero Network Traffic by Default:** Remote telemetry uploads are **disabled by default** (`uploadEnabled = false`, `endpointURL = nil`).
-- **Local Export & Import Ready Today:** Export your discovered profiles or import community profiles directly from **Diagnostics → Live AOT Recompiler** or via CLI (`licour aot profiles`, `licour aot export-profile`, `licour aot import-profile`). Imported profiles automatically warm-start the next gameplay session and propagate quarantined RVAs locally.
+### 🤝 Community AOT Profiles (`gutolota/licour-aot-profiles`) — Privacy-First
+- **100% Anonymous & Legal:** Profiles (`.licourprofile.json`) contain **only** `pe_sha256`, `module_name`, `lifter_version`, `hot_rvas`, and `quarantined_rvas` — never game bytes, compiled binaries, local paths, or user IDs.
+- **Automatic Read-Only Download (GitHub CDN):** Licour automatically fetches matching profiles from [gutolota/licour-aot-profiles](https://github.com/gutolota/licour-aot-profiles) (launching with **Marvel's Spider-Man Remastered: 3,347 hot RVAs + 78 auto-quarantined** and **R.E.P.O. `UnityPlayer.dll`: 2,999 hot RVAs**) and compiles native ARM64EC code locally from your installed game binary.
+- **No Automatic Uploads:** Background uploads are **disabled by default** (`uploadEnabled = false`, `endpointURL = nil`). Players can opt in to share anonymized profiles manually via **Share on GitHub…** or **Export Profile…** in **Diagnostics → Live AOT Recompiler**, or via CLI (`licour aot sync-profiles`, `licour aot profiles`, `licour aot export-profile`, `licour aot import-profile`).
+- **Bundled Live AOT Runtime:** Recompiler scripts and prebuilt Windows runtime binaries (`licour_aot_runtime.dll`, `licour_inject.exe`) are bundled inside `Licour.app/Contents/Resources/AOT/`.
 
 ## Verification
 - **LicourCore Swift Suite:** 135 tests passing across 31 suites (`swift test`).
 - **Live AOT Python Suite:** 10 tests passing (Phase 0 multithread hot-load, Phase 1 live runtime E2E, Phase 2 daemon cold+warm Tier-0, SSE ops, call-graph expansion, community profiles, cache & intrinsics).
-- **Live Gameplay Validated:** *Marvel's Spider-Man Remastered* (D3DMetal + ARM64 + Live AOT: 261+ native ARM64EC functions hot-loaded live, 0 crashes, 0 quarantined).
+- **Live Gameplay Validated:** *Marvel's Spider-Man Remastered* (D3DMetal + ARM64 + Live AOT: Tier-0 instant boot, batched 43–46 fn/shard hot-loading, automatic 5s watchdog quarantine of 78 unsafe RVAs and clean compaction of 666+ safe native functions).

@@ -15,6 +15,8 @@ struct CommunityAOTProfileTests {
     @Test
     func telemetryUploadIsDisabledByDefaultAndNeverCallsNetwork() async throws {
         let cfg = CommunityTelemetryConfiguration()
+        #expect(cfg.downloadEnabled == true)
+        #expect(cfg.profilesBaseURL.absoluteString.contains("gutolota/licour-aot-profiles"))
         #expect(cfg.uploadEnabled == false)
         #expect(cfg.endpointURL == nil)
         #expect(cfg.isRemoteActive == false)
@@ -23,6 +25,10 @@ struct CommunityAOTProfileTests {
         let service = CommunityAOTProfileService(configuration: cfg, transport: transport)
         let sha = String(repeating: "a", count: 64)
         let profile = CommunityAOTProfile(peSHA256: sha, moduleName: "Spider-Man.exe", hotRVAs: ["0x1000"])
+
+        let shareURL = service.githubShareURL(for: profile)
+        #expect(shareURL.absoluteString.contains("gutolota/licour-aot-profiles/issues/new"))
+        #expect(shareURL.absoluteString.contains("Spider-Man.exe"))
 
         let res = try await service.submitIfEnabled(profile)
         #expect(res == .skippedDisabled)

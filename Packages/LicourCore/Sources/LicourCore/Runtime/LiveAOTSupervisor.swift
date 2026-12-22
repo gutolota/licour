@@ -100,6 +100,7 @@ public struct LiveAOTToolchain: Sendable, Equatable {
             scriptCandidates.append(URL(fileURLWithPath: (override as NSString).expandingTildeInPath))
         }
         if let res = bundleResourceURL {
+            scriptCandidates.append(res.appendingPathComponent("AOT/tools/licour_aotd.py"))
             scriptCandidates.append(res.appendingPathComponent("AOT/licour_aotd.py"))
         }
         scriptCandidates.append(home.appendingPathComponent("dev/licour-recompiler-wholeaot/tools/licour_aotd.py"))

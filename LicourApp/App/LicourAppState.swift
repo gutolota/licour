@@ -606,6 +606,40 @@ public final class LicourAppState {
         }
     }
 
+    public func syncCommunityAOTProfiles() async {
+        guard !isBusy else { return }
+        busyMessage = "Downloading community AOT profiles from GitHub…"
+        defer { busyMessage = nil }
+        do {
+            let service = CommunityAOTProfileService(paths: paths, configuration: communityTelemetryConfig)
+            let synced = try await service.syncCommunityProfiles()
+            statusMessage = "Synced \(synced.count) community AOT profile(s) from gutolota/licour-aot-profiles."
+            lastError = nil
+            refreshLiveAOTState()
+        } catch {
+            lastError = error.localizedDescription.forDisplay
+        }
+    }
+
+    public func shareCommunityAOTProfileOnGitHub(for entry: LiveAOTCacheEntry) {
+        do {
+            let service = CommunityAOTProfileService(paths: paths, configuration: communityTelemetryConfig)
+            let tmp = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(entry.peSHA16).licourprofile.json", isDirectory: false)
+            let prof = try service.exportProfile(forModuleOrSHA: entry.peSHA16, to: tmp)
+            if let text = try? String(contentsOf: tmp, encoding: .utf8) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+            let url = service.githubShareURL(for: prof)
+            NSWorkspace.shared.open(url)
+            statusMessage = "Copied anonymous profile (\(prof.hotRVAs.count) RVAs) to clipboard and opened GitHub submission page."
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription.forDisplay
+        }
+    }
+
     public func clearLiveAOTCache(module: String? = nil) {
         do {
             let removed = try supervisor.liveAOTSupervisor.clearCache(module: module)

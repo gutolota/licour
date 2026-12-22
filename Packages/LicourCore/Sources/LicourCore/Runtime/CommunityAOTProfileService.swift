@@ -71,15 +71,29 @@ public struct CommunityAOTProfile: Codable, Sendable, Equatable, Identifiable {
     public var peSHA16: String { String(peSHA256.prefix(16)) }
 }
 
-/// Privacy-first configuration for optional community AOT telemetry.
+/// Privacy-first configuration for optional community AOT profiles.
 ///
-/// Remote upload is strictly disabled by default (`uploadEnabled == false`, `endpointURL == nil`)
-/// so no network requests are ever made unless explicitly opted in and configured.
+/// Read-only downloads from the public GitHub repository (`gutolota/licour-aot-profiles`) are enabled
+/// by default so new players get instant warm-start profiles. Automatic background uploads remain
+/// strictly disabled by default (`uploadEnabled == false`, `endpointURL == nil`); users can share
+/// anonymized profiles manually via GitHub Issues/PRs.
 public struct CommunityTelemetryConfiguration: Codable, Sendable, Equatable {
+    public static let defaultProfilesBaseURL = URL(string: "https://raw.githubusercontent.com/gutolota/licour-aot-profiles/main")!
+    public static let defaultContributeURL = URL(string: "https://github.com/gutolota/licour-aot-profiles/issues/new?template=submit-profile.yml")!
+
+    public var downloadEnabled: Bool
+    public var profilesBaseURL: URL
     public var uploadEnabled: Bool
     public var endpointURL: URL?
 
-    public init(uploadEnabled: Bool = false, endpointURL: URL? = nil) {
+    public init(
+        downloadEnabled: Bool = true,
+        profilesBaseURL: URL = CommunityTelemetryConfiguration.defaultProfilesBaseURL,
+        uploadEnabled: Bool = false,
+        endpointURL: URL? = nil
+    ) {
+        self.downloadEnabled = downloadEnabled
+        self.profilesBaseURL = profilesBaseURL
         self.uploadEnabled = uploadEnabled
         self.endpointURL = endpointURL
     }
@@ -285,6 +299,60 @@ public struct CommunityAOTProfileService: Sendable {
                 return try? validate(decoded)
             }
             .sorted { $0.moduleName.localizedCaseInsensitiveCompare($1.moduleName) == .orderedAscending }
+    }
+
+    private struct RemoteProfileIndex: Decodable {
+        struct Entry: Decodable {
+            let peSHA256: String
+            let path: String
+            enum CodingKeys: String, CodingKey {
+                case peSHA256 = "pe_sha256"
+                case path
+            }
+        }
+        let schema: Int
+        let profiles: [Entry]
+    }
+
+    /// Downloads validated `.licourprofile.json` files from the public GitHub repository (read-only).
+    @discardableResult
+    public func syncCommunityProfiles(session: URLSession = .shared) async throws -> [CommunityAOTProfile] {
+        guard configuration.downloadEnabled else { return [] }
+        let indexURL = configuration.profilesBaseURL.appendingPathComponent("index.json")
+        let (idxData, idxResp) = try await session.data(from: indexURL)
+        if let http = idxResp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw URLError(.badServerResponse)
+        }
+        let index = try JSONDecoder().decode(RemoteProfileIndex.self, from: idxData)
+        var synced: [CommunityAOTProfile] = []
+        let fm = FileManager.default
+        let tmpDir = fm.temporaryDirectory.appendingPathComponent("licour-sync-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
+
+        for entry in index.profiles {
+            let fileURL = configuration.profilesBaseURL.appendingPathComponent(entry.path)
+            let (profData, profResp) = try await session.data(from: fileURL)
+            if let http = profResp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                continue
+            }
+            let tmpFile = tmpDir.appendingPathComponent("\(entry.peSHA256.prefix(16)).licourprofile.json")
+            try profData.write(to: tmpFile)
+            if let imported = try? importProfile(from: tmpFile) {
+                synced.append(imported)
+            }
+        }
+        return synced
+    }
+
+    /// Builds a GitHub Issue submission URL for manual, user-reviewed sharing (zero tokens, zero VPS).
+    public func githubShareURL(for profile: CommunityAOTProfile) -> URL {
+        var comps = URLComponents(url: CommunityTelemetryConfiguration.defaultContributeURL, resolvingAgainstBaseURL: false)!
+        var items = comps.queryItems ?? []
+        items.append(URLQueryItem(name: "title", value: "[Profile] \(profile.moduleName) (\(profile.peSHA16))"))
+        items.append(URLQueryItem(name: "game", value: profile.moduleName))
+        comps.queryItems = items
+        return comps.url ?? CommunityTelemetryConfiguration.defaultContributeURL
     }
 
     /// Submits an anonymous profile only when remote telemetry is explicitly enabled and configured.
