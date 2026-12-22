@@ -689,11 +689,6 @@ struct LicourCLIMain {
                 )
                 if let resolvedEngine {
                     bottle.configuration.engineArchitecture = resolvedEngine.effectiveArchitecture
-                    if resolvedEngine.effectiveArchitecture == .arm64 {
-                        var steamOpts = bottle.configuration.steamOptions ?? SteamBottleOptions()
-                        steamOpts.disableCEFGPUAcceleration = true
-                        bottle.configuration.steamOptions = steamOpts
-                    }
                     bottle = try await manager.updateBottle(bottle)
                 }
                 if let baseQuery = optionValue("--from", in: subArgs) {

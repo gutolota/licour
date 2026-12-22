@@ -932,12 +932,6 @@ public final class LicourAppState {
                 recipe: recipe,
                 engineID: engine?.id
             )
-            if engine?.effectiveArchitecture == .arm64 {
-                var steamOpts = bottle.configuration.steamOptions ?? SteamBottleOptions()
-                steamOpts.disableCEFGPUAcceleration = true
-                bottle.configuration.steamOptions = steamOpts
-                bottle = try await bottleManager.updateBottle(bottle)
-            }
 
             if initializePrefixOnCreate, let engine {
                 busyMessage = String(localized: "Initializing prefix (wineboot -u)…")

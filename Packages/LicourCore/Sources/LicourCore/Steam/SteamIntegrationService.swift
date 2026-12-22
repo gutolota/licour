@@ -234,23 +234,24 @@ public actor SteamIntegrationService {
         }
     }
 
-    /// Computes effective Steam launch arguments, automatically adding `-cef-disable-gpu` on
-    /// ARM64 + D3DMetal where Chromium's GPU subprocess triggers illegal instructions under FEX.
+    /// Computes effective Steam launch arguments.
+    ///
+    /// On ARM64 (MetalSharp-Wine 16.0), `ntdll.so` already injects `chromium_software_drawing`
+    /// (`--no-sandbox --in-process-gpu --disable-gpu --use-angle=swiftshader-webgl`) into
+    /// `steamwebhelper.exe`. Passing `-cef-disable-gpu` causes Steam to pre-append
+    /// `--disable-gpu-compositing --disable-gpu`, which bypasses MetalSharp's `--no-sandbox`
+    /// injection and puts `StorageService` into a `0x80000003` / `winedbg` crash loop.
     public static func effectiveSteamLaunchArguments(
         for bottle: Bottle,
         engine: InstalledEngine,
         gameRecipe: GameRecipe? = nil,
         extraArguments: [String] = []
     ) -> [String] {
-        var args = bottle.configuration.steamOptions?.effectiveLaunchArguments ?? []
-        let effectiveBackend = gameRecipe?.graphicsBackend ?? bottle.configuration.graphicsBackend
-        if engine.effectiveArchitecture == .arm64,
-           effectiveBackend == .d3dmetal,
-           !args.contains("-cef-disable-gpu"),
-           !extraArguments.contains("-cef-disable-gpu") {
-            args.append("-cef-disable-gpu")
+        var args = (bottle.configuration.steamOptions?.effectiveLaunchArguments ?? []) + extraArguments
+        if engine.effectiveArchitecture == .arm64 {
+            args.removeAll { $0 == "-cef-disable-gpu" }
         }
-        return args + extraArguments
+        return args
     }
 
     /// Opens Steam's uninstall confirmation in the game's own bottle. Licour leaves files untouched.
