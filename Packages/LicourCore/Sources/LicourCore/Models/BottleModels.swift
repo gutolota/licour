@@ -84,6 +84,8 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
     /// Architecture of the engine the prefix was created with (its system32). `nil` for bottles
     /// saved before 0.3.0 or created without an engine.
     public var engineArchitecture: EngineArchitecture?
+    /// Enables the Live Tiered AOT recompiler daemon (`licour-aotd`) on ARM64 bottles.
+    public var liveAOTEnabled: Bool
 
     /// Bottles saved before 0.3.0 have no architecture and are x86_64.
     public var effectiveEngineArchitecture: EngineArchitecture { engineArchitecture ?? .x86_64 }
@@ -99,9 +101,11 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
         steamOptions: SteamBottleOptions? = nil,
         retinaMode: Bool = false,
         retinaDPICompensation: Bool = true,
-        engineArchitecture: EngineArchitecture? = nil
+        engineArchitecture: EngineArchitecture? = nil,
+        liveAOTEnabled: Bool = false
     ) {
         self.engineArchitecture = engineArchitecture
+        self.liveAOTEnabled = liveAOTEnabled
         self.retinaMode = retinaMode
         self.retinaDPICompensation = retinaDPICompensation
         self.windowsVersion = windowsVersion
@@ -117,7 +121,7 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case windowsVersion, engineID, graphicsBackend, syncMode, metalHUDEnabled,
              environmentVariables, dllOverrides, steamOptions, retinaMode, retinaDPICompensation,
-             engineArchitecture
+             engineArchitecture, liveAOTEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -133,6 +137,7 @@ public struct BottleConfiguration: Codable, Sendable, Equatable {
         retinaMode = try c.decodeIfPresent(Bool.self, forKey: .retinaMode) ?? false
         retinaDPICompensation = try c.decodeIfPresent(Bool.self, forKey: .retinaDPICompensation) ?? retinaMode
         engineArchitecture = try c.decodeIfPresent(EngineArchitecture.self, forKey: .engineArchitecture)
+        liveAOTEnabled = try c.decodeIfPresent(Bool.self, forKey: .liveAOTEnabled) ?? false
     }
 
     /// Computes final Wine launch environment variables, optionally applying a game recipe on top.

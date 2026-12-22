@@ -73,6 +73,7 @@ struct DiagnosticsView: View {
                 headerSection
                 if let session = appState.helpSession { helpPanel(session) }
                 runningProcessesSection
+                liveAOTSection
                 liveLogsSection
                 systemDoctorSection
                 steamURLsSection
@@ -87,6 +88,79 @@ struct DiagnosticsView: View {
                     Task { await appState.refreshRuntimeState() }
                 }
             }
+        }
+    }
+
+    private var liveAOTSection: some View {
+        GroupBox("Live AOT Recompiler & Cache (\(appState.liveAOTCacheEntries.count) cached)") {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label(
+                        appState.liveAOTToolchainAvailable ? "Daemon toolchain ready" : "Daemon toolchain not installed",
+                        systemImage: appState.liveAOTToolchainAvailable ? "checkmark.circle.fill" : "exclamationmark.triangle"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(appState.liveAOTToolchainAvailable ? .green : .secondary)
+                    Spacer()
+                    Button("Refresh AOT") { appState.refreshLiveAOTState() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    Button("Clear All Cache") { appState.clearLiveAOTCache() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(appState.liveAOTCacheEntries.isEmpty)
+                }
+
+                let activeSessions = appState.liveAOTStatusByBottle.values.flatMap(\.sessions)
+                if !activeSessions.isEmpty {
+                    ForEach(activeSessions) { sess in
+                        HStack(spacing: 8) {
+                            Image(systemName: "bolt.fill").foregroundStyle(.green)
+                            Text("\(sess.module) (PID \(sess.macPID))")
+                                .font(.caption.monospaced())
+                            Text("\(sess.activeFunctions) fns · \(sess.loadedShards) shards · \(sess.state)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                if appState.liveAOTCacheEntries.isEmpty {
+                    Text("No cached modules yet. Enable Live AOT Recompiler on an ARM64 bottle and play a game to populate .licourcache automatically.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(appState.liveAOTCacheEntries) { entry in
+                        HStack {
+                            Text(entry.moduleName)
+                                .font(.caption.monospaced())
+                            Text("\(entry.compiledFunctions) native fns")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if entry.quarantinedFunctions > 0 {
+                                Text("(\(entry.quarantinedFunctions) quarantined)")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                            }
+                            Spacer()
+                            Text(entry.baseDLLExists ? "Tier 0 Ready" : "Shards Only")
+                                .font(.caption2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(
+                                    (entry.baseDLLExists ? Color.green : Color.orange).opacity(0.16),
+                                    in: Capsule()
+                                )
+                            Button("Clear") {
+                                appState.clearLiveAOTCache(module: entry.moduleName)
+                            }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

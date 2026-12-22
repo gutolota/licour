@@ -261,6 +261,48 @@ struct BottlesView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
+                    let selectedEngineArch = appState.installedEngines.first(where: { $0.id == bottle.configuration.engineID })?.effectiveArchitecture
+                    let isARM64Bottle = bottle.configuration.effectiveEngineArchitecture == .arm64 || selectedEngineArch == .arm64
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 12) {
+                            Toggle("Live AOT Recompiler (Beta)", isOn: configBinding(for: bottle, \.liveAOTEnabled))
+                                .toggleStyle(.checkbox)
+                                .disabled(!isARM64Bottle)
+                                .help("Compiles hot x86-64 game functions to native ARM64 in the background on E-cores while you play and saves them to .licourcache.")
+                            if !isARM64Bottle {
+                                Text("Requires an ARM64 (MetalSharp / FEX) engine")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            } else if !appState.liveAOTToolchainAvailable {
+                                Text("Toolchain not found")
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                            }
+                            Spacer()
+                            Button("Clear AOT Cache") {
+                                appState.clearLiveAOTCache()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(appState.liveAOTCacheEntries.isEmpty)
+                        }
+                        if isARM64Bottle,
+                           let aotStatus = appState.liveAOTStatusByBottle[bottle.id],
+                           let active = aotStatus.sessions.first {
+                            Label(
+                                "\(active.module) · \(active.activeFunctions) native ARM64 functions · \(active.loadedShards) shard(s) [\(active.state)]",
+                                systemImage: "bolt.fill"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                        } else if !appState.liveAOTCacheEntries.isEmpty {
+                            let totalFns = appState.liveAOTCacheEntries.reduce(0) { $0 + $1.compiledFunctions }
+                            Text("Persisted .licourcache: \(appState.liveAOTCacheEntries.count) module(s), \(totalFns) native functions ready for instant Tier 0 boot.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
                     Divider()
 
                     HStack(spacing: 10) {

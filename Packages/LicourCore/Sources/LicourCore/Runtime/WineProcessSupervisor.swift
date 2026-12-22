@@ -32,6 +32,7 @@ public enum WineProcessSupervisorError: Error, LocalizedError, Sendable {
 public actor WineProcessSupervisor {
     public let paths: LicourPaths
     public let maxBufferedLogs: Int
+    public nonisolated let liveAOTSupervisor: LiveAOTSupervisor
 
     private struct ActiveProcessRecord {
         let info: ManagedProcessInfo
@@ -59,6 +60,7 @@ public actor WineProcessSupervisor {
     public init(paths: LicourPaths = LicourPaths(), maxBufferedLogs: Int = 2000) {
         self.paths = paths
         self.maxBufferedLogs = max(100, maxBufferedLogs)
+        self.liveAOTSupervisor = LiveAOTSupervisor(paths: paths)
     }
 
     // MARK: - Environment & Launch
@@ -148,8 +150,12 @@ public actor WineProcessSupervisor {
         }
 
         if isARM64 {
-            // MetalSharp-Wine selects its bundled ARM64EC DXMT (Mullion) itself; launch() rejects other backends.
-            if effectiveBackend == .dxmt { env["GRAPHICS_BACKEND"] = "dxmt" }
+            switch effectiveBackend {
+            case .dxmt: env["GRAPHICS_BACKEND"] = "dxmt"
+            case .d3dmetal: env["GRAPHICS_BACKEND"] = "d3dmetal"
+            case .dxvk: env["GRAPHICS_BACKEND"] = "dxvk"
+            case .wined3d: break
+            }
             // Same as the lab mirror; a bottle's own WINEDEBUG (environmentVariables) still wins below.
             env["WINEDEBUG"] = "-all"
         } else if request.adjustment != .tryDXMT, effectiveBackend == .dxmt,
@@ -193,6 +199,29 @@ public actor WineProcessSupervisor {
             }
         }
         return env
+    }
+
+    /// Checks whether an ARM64 engine (e.g. MetalSharp-Wine 16.0) bundles the requested backend runtime.
+    public static func arm64SupportsBackend(_ backend: GraphicsBackend, engine: InstalledEngine) -> Bool {
+        if backend == .dxmt { return true }
+        let fm = FileManager.default
+        let contentsRoot = engine.wineBinaryURL.deletingLastPathComponent().deletingLastPathComponent()
+        let roots = [contentsRoot, engine.rootURL, engine.rootURL.appendingPathComponent("Contents", isDirectory: true)]
+        switch backend {
+        case .d3dmetal:
+            return roots.contains {
+                fm.fileExists(atPath: $0.appendingPathComponent("share/metalsharp/runtime/d3dmetal-gptk4-beta4/external/D3DMetal.framework").path) ||
+                fm.fileExists(atPath: $0.appendingPathComponent("share/metalsharp/runtime/d3dmetal-gptk4-beta4/wine/aarch64-windows/d3d12.dll").path)
+            }
+        case .dxvk:
+            return roots.contains {
+                fm.fileExists(atPath: $0.appendingPathComponent("lib/dxvk/x86_64-windows/d3d9.dll").path)
+            }
+        case .dxmt:
+            return true
+        case .wined3d:
+            return false
+        }
     }
 
     private static func isSikarugir(_ engine: InstalledEngine) -> Bool {
@@ -255,7 +284,8 @@ public actor WineProcessSupervisor {
             throw WineProcessSupervisorError.bottleDirectoryMissing(request.bottle.path)
         }
         let backend = request.configuredBackend
-        if request.engine.effectiveArchitecture == .arm64, backend != .dxmt {
+        if request.engine.effectiveArchitecture == .arm64,
+           !Self.arm64SupportsBackend(backend, engine: request.engine) {
             throw WineProcessSupervisorError.unsupportedBackend(backend, .arm64)
         }
 
@@ -327,6 +357,13 @@ public actor WineProcessSupervisor {
         )
 
         let bottleID = request.bottle.id
+        if request.engine.effectiveArchitecture == .arm64 && request.bottle.configuration.liveAOTEnabled {
+            let launchBottle = request.bottle
+            let launchEngine = request.engine
+            Task { [liveAOTSupervisor] in
+                _ = await liveAOTSupervisor.ensureRunning(for: launchBottle, engine: launchEngine)
+            }
+        }
         stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             if data.isEmpty {
@@ -543,6 +580,7 @@ public actor WineProcessSupervisor {
         process.standardError = FileHandle.nullDevice
         try process.run()
         process.waitUntilExit()
+        await liveAOTSupervisor.stopIfIdle(bottleID: bottle.id)
     }
 
     // MARK: - Internal Event Handling
@@ -625,6 +663,13 @@ public actor WineProcessSupervisor {
 
         try? record.logFileHandle?.close()
         completedExitCodes[processID] = exitCode
+
+        if runningProcesses(forBottle: record.info.bottleID).isEmpty {
+            let finishedBottleID = record.info.bottleID
+            Task { [liveAOTSupervisor] in
+                await liveAOTSupervisor.stopIfIdle(bottleID: finishedBottleID)
+            }
+        }
 
         for (_, continuation) in record.waiters {
             continuation.resume(returning: exitCode)

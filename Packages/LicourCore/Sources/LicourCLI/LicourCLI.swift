@@ -34,6 +34,8 @@ struct LicourCLIMain {
             return await runEngine(args: rest)
         case "bottle":
             return await runBottle(args: rest)
+        case "aot":
+            return await runAOT(args: rest)
         case "launch":
             return await runLaunch(args: rest)
         default:
@@ -75,7 +77,12 @@ struct LicourCLIMain {
           licour bottle create <name> [--recipe <id>] [--engine <id>] [--dir <custom-path>]
           licour bottle show <id-or-name>
           licour bottle set-engine <bottle-id-or-name> <engine-id>
+          licour bottle set-live-aot <bottle-id-or-name> on|off
           licour bottle delete <id-or-name>   # remove from index only
+
+          licour aot status
+          licour aot cache list
+          licour aot cache clear [--module <name>]
 
           licour launch <bottle-id-or-name> <executable> [--game-appid <appid>] [--no-rosetta] [-- <args...>]
           licour version
@@ -738,12 +745,95 @@ struct LicourCLIMain {
                 print("Bottle '\(bottle.name)' removed from the index. Files were kept.")
                 return 0
 
+            case "set-live-aot":
+                let pos = positionalArgs(in: Array(subArgs.dropFirst()), valueFlags: [])
+                guard pos.count >= 2 else {
+                    fputs("Usage: licour bottle set-live-aot <bottle-id-or-name> on|off\n", stderr)
+                    return 1
+                }
+                guard var bottle = try await manager.bottle(idOrName: pos[0]) else {
+                    fputs("Bottle '\(pos[0])' not found.\n", stderr)
+                    return 1
+                }
+                let flag = pos[1].lowercased()
+                guard flag == "on" || flag == "off" || flag == "true" || flag == "false" else {
+                    fputs("Expected 'on' or 'off', got '\(pos[1])'.\n", stderr)
+                    return 1
+                }
+                bottle.configuration.liveAOTEnabled = (flag == "on" || flag == "true")
+                try await manager.updateBottle(bottle)
+                print("Bottle '\(bottle.name)' Live AOT Recompiler: \(bottle.configuration.liveAOTEnabled ? "ON" : "OFF")")
+                return 0
+
             default:
                 printHelp()
                 return 1
             }
         } catch {
             fputs("Error: \(error.localizedDescription)\n", stderr)
+            return 1
+        }
+    }
+
+    // MARK: - Live AOT
+
+    private static func runAOT(args: [String]) async -> Int32 {
+        let sub = args.first ?? "status"
+        let paths = LicourPaths()
+        let aot = LiveAOTSupervisor(paths: paths)
+        let bottles = BottleManager(paths: paths)
+        switch sub {
+        case "status":
+            let tc = aot.resolvedToolchain()
+            print("Live AOT Toolchain: \(tc != nil ? tc!.daemonScriptURL.path : "not found")")
+            print("Cache Directory:    \(paths.aotCacheDirectory.path)")
+            if let list = try? await bottles.listBottles() {
+                for b in list where b.configuration.liveAOTEnabled {
+                    let st = aot.status(for: b.id)
+                    let stateText = st.map { "\($0.state), \($0.sessions.count) active session(s)" } ?? "idle"
+                    print("  Bottle '\(b.name)' [Live AOT ON]: \(stateText)")
+                    for s in st?.sessions ?? [] {
+                        print("    - \(s.module) (PID \(s.macPID)): \(s.activeFunctions) native fns, \(s.loadedShards) shards [\(s.state)]")
+                    }
+                }
+            }
+            let entries = aot.listCacheEntries()
+            print("Cached Modules: \(entries.count)")
+            for e in entries {
+                print("  - \(e.moduleName) (\(e.peSHA16)): \(e.compiledFunctions) fns, \(e.quarantinedFunctions) quarantined, base=\(e.baseDLLExists ? "ready" : "pending")")
+            }
+            return 0
+
+        case "cache":
+            let action = args.dropFirst().first ?? "list"
+            switch action {
+            case "list":
+                let entries = aot.listCacheEntries()
+                if entries.isEmpty {
+                    print("No Live AOT cached modules.")
+                } else {
+                    for e in entries {
+                        print("\(e.moduleName)\t\(e.peSHA16)\tfns=\(e.compiledFunctions)\tquarantined=\(e.quarantinedFunctions)\tbase=\(e.baseDLLExists)")
+                    }
+                }
+                return 0
+            case "clear":
+                let module = optionValue("--module", in: Array(args.dropFirst(2)))
+                do {
+                    let removed = try aot.clearCache(module: module)
+                    print("Cleared \(removed) Live AOT cache item(s).")
+                    return 0
+                } catch {
+                    fputs("Error clearing AOT cache: \(error.localizedDescription)\n", stderr)
+                    return 1
+                }
+            default:
+                fputs("Usage: licour aot cache list | clear [--module <name>]\n", stderr)
+                return 1
+            }
+
+        default:
+            fputs("Usage: licour aot status | cache list | cache clear [--module <name>]\n", stderr)
             return 1
         }
     }

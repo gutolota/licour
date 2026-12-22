@@ -242,6 +242,9 @@ public final class LicourAppState {
     public var recentLogs: [ProcessLogEntry] = []
     public var incomingSteamURLs: [String] = []
     public var recipesDirectoryPath: String?
+    public var liveAOTStatusByBottle: [UUID: LiveAOTDaemonStatus] = [:]
+    public var liveAOTCacheEntries: [LiveAOTCacheEntry] = []
+    public var liveAOTToolchainAvailable: Bool = false
 
     // Library state
     let gameLaunchGate = BottleLaunchGate()
@@ -533,6 +536,31 @@ public final class LicourAppState {
             installedGames = try await gameLibraryService.scanAllGames(bottleManager: bottleManager, recipeStore: store)
             runningProcesses = await supervisor.runningProcesses()
             recentLogs = await supervisor.recentLogs(limit: 500)
+            refreshLiveAOTState()
+        } catch {
+            lastError = error.localizedDescription.forDisplay
+        }
+    }
+
+    public func refreshLiveAOTState() {
+        let aot = supervisor.liveAOTSupervisor
+        liveAOTToolchainAvailable = aot.resolvedToolchain() != nil
+        liveAOTCacheEntries = aot.listCacheEntries()
+        var byBottle: [UUID: LiveAOTDaemonStatus] = [:]
+        for status in bottleStatuses {
+            if let st = aot.status(for: status.bottle.id) {
+                byBottle[status.bottle.id] = st
+            }
+        }
+        liveAOTStatusByBottle = byBottle
+    }
+
+    public func clearLiveAOTCache(module: String? = nil) {
+        do {
+            let removed = try supervisor.liveAOTSupervisor.clearCache(module: module)
+            statusMessage = "Cleared \(removed) Live AOT cache item(s)."
+            lastError = nil
+            refreshLiveAOTState()
         } catch {
             lastError = error.localizedDescription.forDisplay
         }
