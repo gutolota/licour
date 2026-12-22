@@ -577,7 +577,7 @@ public final class LicourAppState {
         busyMessage = "Reusing Steam & game data from \(source.name)…"
         defer { busyMessage = nil }
         do {
-            let report = try await steamService.withIdleBottles(source, destination) {
+            let report = try await steamService.withIdleBottles(source, destination, requireSteam: false) {
                 try BottleAssetReuseService().reuseAssets(from: source, to: destination)
             }
             var summary: [String] = []
@@ -942,6 +942,9 @@ public final class LicourAppState {
             if initializePrefixOnCreate, let engine {
                 busyMessage = String(localized: "Initializing prefix (wineboot -u)…")
                 try await recipeEngine.initializePrefix(bottle: bottle, engine: engine)
+                if let refreshed = try await bottleManager.bottle(idOrName: bottle.id.uuidString) {
+                    bottle = refreshed
+                }
             }
 
             var reuseNote = ""
@@ -950,7 +953,7 @@ public final class LicourAppState {
                seedBottle.id != bottle.id {
                 let destinationBottle = bottle
                 busyMessage = String(localized: "Cloning Steam & game data from '\(seedBottle.name)' (APFS)…")
-                let report = try await steamService.withIdleBottles(seedBottle, destinationBottle) {
+                let report = try await steamService.withIdleBottles(seedBottle, destinationBottle, requireSteam: false) {
                     try BottleAssetReuseService().reuseAssets(from: seedBottle, to: destinationBottle)
                 }
                 if report.steamCloned || !report.appDataItemsCloned.isEmpty {
@@ -967,6 +970,7 @@ public final class LicourAppState {
             await refreshRuntimeState()
         } catch {
             lastError = error.localizedDescription.forDisplay
+            await refreshRuntimeState()
         }
     }
 

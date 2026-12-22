@@ -397,11 +397,12 @@ public actor SteamIntegrationService {
     }
 
     public func withIdleBottles<T: Sendable>(
-        _ source: Bottle, _ target: Bottle, operation: @Sendable () async throws -> T
+        _ source: Bottle, _ target: Bottle, requireSteam: Bool = true,
+        operation: @Sendable () async throws -> T
     ) async throws -> T {
         // Reserve before the first suspension; unwind the source even if the target is busy.
         return try await supervisor.withIdlePrefixes([source, target]) {
-            try await ensureIdle([source, target])
+            try await ensureIdle([source, target], requireSteam: requireSteam)
             try Task.checkCancellation()
             return try await operation()
         }
@@ -444,7 +445,7 @@ public actor SteamIntegrationService {
         }
     }
 
-    private func ensureIdle(_ bottles: [Bottle]) async throws {
+    private func ensureIdle(_ bottles: [Bottle], requireSteam: Bool = true) async throws {
         let statuses = try await bottleManager.listBottleStatuses()
         for bottle in bottles {
             guard let status = statuses.first(where: { $0.bottle.id == bottle.id }),
@@ -452,7 +453,9 @@ public actor SteamIntegrationService {
                   status.bottle.configuration == bottle.configuration else {
                 throw BottleManagerError.bottleNotFound(bottle.id.uuidString)
             }
-            guard isSteamInstalled(in: bottle) else { throw SteamIntegrationError.steamNotInstalled(bottle) }
+            if requireSteam {
+                guard isSteamInstalled(in: bottle) else { throw SteamIntegrationError.steamNotInstalled(bottle) }
+            }
             // Do not patch the engine or silently substitute a missing pinned engine.
             let engine = try await engineManager.launchEngine(for: bottle)
             guard engine.effectiveArchitecture == bottle.configuration.effectiveEngineArchitecture,
@@ -461,7 +464,7 @@ public actor SteamIntegrationService {
             }
             let registry = RetinaRegistry(bottle: bottle, engine: engine, supervisor: supervisor, useRosetta: false)
             guard await supervisor.runningProcesses(forBottle: bottle.id).isEmpty,
-                  try await supervisor.withInternalMaintenance(bottle: bottle, operation: { try await registry.waitForIdle(seconds: 4) }) else {
+                  try await supervisor.withInternalMaintenance(bottle: bottle, operation: { try await registry.waitForIdle(seconds: 6) }) else {
                 throw BottleManagerError.bottleBusy(bottle.path)
             }
         }
