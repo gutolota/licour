@@ -185,13 +185,21 @@ public actor LiveAOTSupervisor {
         let fm = FileManager.default
         try? fm.createDirectory(at: paths.aotCacheDirectory, withIntermediateDirectories: true)
         try? fm.createDirectory(at: statusFileURL(for: bottle.id).deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: paths.logsDirectory, withIntermediateDirectories: true)
+
+        let logURL = paths.logsDirectory.appendingPathComponent("live-aot-\(bottle.id.uuidString).log", isDirectory: false)
+        if !fm.fileExists(atPath: logURL.path) {
+            fm.createFile(atPath: logURL.path, contents: nil)
+        }
+        let logHandle = try? FileHandle(forWritingTo: logURL)
+        _ = try? logHandle?.seekToEnd()
 
         let proc = Process()
         proc.executableURL = toolchain.pythonURL
         proc.arguments = buildDaemonArguments(bottle: bottle, engine: engine, toolchain: toolchain)
         proc.currentDirectoryURL = toolchain.daemonScriptURL.deletingLastPathComponent().deletingLastPathComponent()
-        proc.standardOutput = FileHandle.nullDevice
-        proc.standardError = FileHandle.nullDevice
+        proc.standardOutput = logHandle ?? FileHandle.nullDevice
+        proc.standardError = logHandle ?? FileHandle.nullDevice
 
         let bottleID = bottle.id
         proc.terminationHandler = { [weak self] _ in

@@ -82,14 +82,19 @@ if [ -d "$ROOT_DIR/LicourApp/Resources/StudioIcons" ]; then
   cp -R "$ROOT_DIR/LicourApp/Resources/StudioIcons" "$APP_RESOURCES/StudioIcons"
 fi
 
-# Bundle Live AOT recompiler scripts and prebuilt Windows runtime DLL/injector (~250 KB)
+# Bundle Live AOT recompiler scripts and prebuilt Windows runtime DLL/injector (~300 KB)
 AOT_SRC_DIR="${LICOUR_AOT_DIR:-$ROOT_DIR/../licour-recompiler-wholeaot}"
 if [ -f "$AOT_SRC_DIR/tools/licour_aotd.py" ]; then
   AOT_DST="$APP_RESOURCES/AOT"
   mkdir -p "$AOT_DST/tools" "$AOT_DST/runtime" "$AOT_DST/bench" "$AOT_DST/build"
   cp "$AOT_SRC_DIR/lift.py" "$AOT_SRC_DIR/pe.py" "$AOT_DST/"
-  for f in licour_aotd.py whole_aot.py aot_cache.py build_aot_v1.py repo_aot_pilot.py ripprof_lab.py arm64_env.py; do
-    [ -f "$AOT_SRC_DIR/tools/$f" ] && cp "$AOT_SRC_DIR/tools/$f" "$AOT_DST/tools/"
+  touch "$AOT_DST/tools/__init__.py"
+  for f in licour_aotd.py whole_aot.py aot_cache.py build_aot_v1.py build_aot_v2.py build_aot_v2_inproc.py build_aot_v21.py; do
+    if [ ! -f "$AOT_SRC_DIR/tools/$f" ]; then
+      echo "ERRO: arquivo AOT obrigatório ausente: $AOT_SRC_DIR/tools/$f" >&2
+      exit 1
+    fi
+    cp "$AOT_SRC_DIR/tools/$f" "$AOT_DST/tools/"
   done
   cp "$AOT_SRC_DIR/runtime/licour_aot_runtime.c" "$AOT_SRC_DIR/runtime/licour_live_abi.h" "$AOT_DST/runtime/"
   cp "$AOT_SRC_DIR/bench/licour_inject.c" "$AOT_DST/bench/"
@@ -97,7 +102,11 @@ if [ -f "$AOT_SRC_DIR/tools/licour_aotd.py" ]; then
     cp "$AOT_SRC_DIR/build/licour_aot_runtime.dll" "$AOT_SRC_DIR/build/licour_inject.exe" "$AOT_DST/build/"
     touch "$AOT_DST/build/licour_aot_runtime.dll" "$AOT_DST/build/licour_inject.exe"
   fi
-  echo "    Live AOT incluído: $AOT_SRC_DIR"
+  AOT_VERIFY_PY="${LICOUR_AOT_PYTHON:-$HOME/dev/licour-recompiler/.venv/bin/python}"
+  if [ -x "$AOT_VERIFY_PY" ]; then
+    (cd /tmp && PYTHONPATH="" "$AOT_VERIFY_PY" -B "$AOT_DST/tools/licour_aotd.py" --help >/dev/null)
+  fi
+  echo "    Live AOT incluído e verificado: $AOT_SRC_DIR"
 fi
 
 # Bundled Wine runtime (x86_64 host libraries for the Rosetta engines) plus its LGPL corresponding
