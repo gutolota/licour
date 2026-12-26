@@ -326,6 +326,39 @@ struct BottlesView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
+
+                        if isARM64Bottle {
+                            HStack(spacing: 10) {
+                                Text("Static Recompiler v3 (Experimental)")
+                                    .font(.caption.bold())
+                                if appState.staticV3ToolchainPath == nil {
+                                    Text("Install ARM64EC Toolchain in Engines")
+                                        .font(.caption2)
+                                        .foregroundStyle(.orange)
+                                }
+                                Spacer()
+                                Button(appState.isStaticV3Busy ? "Working…" : "Recompile DLL / EXE…") {
+                                    Task { await appState.chooseAndRecompileStaticV3(in: bottle) }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(!status.isAccessibleOnDisk || appState.isStaticV3Busy || appState.staticV3ToolchainPath == nil)
+
+                                Button("Restore Original…") {
+                                    Task { await appState.chooseAndRestoreStaticV3(in: bottle) }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(!status.isAccessibleOnDisk || appState.isStaticV3Busy)
+                            }
+                            .padding(.top, 4)
+
+                            if let v3Msg = appState.staticV3StatusMessage {
+                                Text(v3Msg)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
 
                     Divider()

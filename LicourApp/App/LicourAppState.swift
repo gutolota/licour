@@ -245,6 +245,9 @@ public final class LicourAppState {
     public var liveAOTStatusByBottle: [UUID: LiveAOTDaemonStatus] = [:]
     public var liveAOTCacheEntries: [LiveAOTCacheEntry] = []
     public var liveAOTToolchainAvailable: Bool = false
+    public var staticV3ToolchainPath: String?
+    public var staticV3StatusMessage: String?
+    public var isStaticV3Busy: Bool = false
     public var localCommunityProfiles: [CommunityAOTProfile] = []
     /// Community AOT telemetry defaults to strictly disabled (no network traffic).
     public let communityTelemetryConfig = CommunityTelemetryConfiguration(uploadEnabled: false, endpointURL: nil)
@@ -554,6 +557,7 @@ public final class LicourAppState {
     public func refreshLiveAOTState() {
         let aot = supervisor.liveAOTSupervisor
         liveAOTToolchainAvailable = aot.resolvedToolchain() != nil
+        staticV3ToolchainPath = StaticV3Service.shared.findARM64ECClang()?.path
         liveAOTCacheEntries = aot.listCacheEntries()
         localCommunityProfiles = CommunityAOTProfileService(
             paths: paths,
@@ -566,6 +570,73 @@ public final class LicourAppState {
             }
         }
         liveAOTStatusByBottle = byBottle
+    }
+
+    public func installStaticV3Toolchain() async {
+        guard !isStaticV3Busy else { return }
+        isStaticV3Busy = true
+        staticV3StatusMessage = "Downloading llvm-mingw ARM64EC toolchain from GitHub…"
+        defer { isStaticV3Busy = false }
+        do {
+            let clang = try await StaticV3Service.shared.installARM64ECToolchain()
+            staticV3ToolchainPath = clang.path
+            staticV3StatusMessage = "ARM64EC toolchain installed at \(clang.deletingLastPathComponent().path)."
+            refreshLiveAOTState()
+        } catch {
+            staticV3StatusMessage = "Toolchain install failed: \(error.localizedDescription)"
+            lastError = staticV3StatusMessage
+        }
+    }
+
+    public func chooseAndRecompileStaticV3(in bottle: Bottle) async {
+        guard !isStaticV3Busy else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Select Windows .dll or .exe to Recompile (Static v3)"
+        panel.message = "Licour creates a .licour_orig backup and hides legacy AOT proxies automatically."
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        let steamCommon = bottle.path.appendingPathComponent("drive_c/Program Files (x86)/Steam/steamapps/common")
+        if FileManager.default.fileExists(atPath: steamCommon.path) {
+            panel.directoryURL = steamCommon
+        } else {
+            panel.directoryURL = bottle.path.appendingPathComponent("drive_c")
+        }
+        guard panel.runModal() == .OK, let targetURL = panel.url else { return }
+
+        isStaticV3Busy = true
+        staticV3StatusMessage = "Recompiling \(targetURL.lastPathComponent) to native ARM64EC…"
+        defer { isStaticV3Busy = false }
+        let res = await StaticV3Service.shared.applyStaticV3(to: targetURL, allowFEXFallback: true)
+        staticV3StatusMessage = res.summary
+        if !res.succeeded {
+            lastError = "\(res.summary)\n\(res.rawOutput)"
+        }
+    }
+
+    public func chooseAndRestoreStaticV3(in bottle: Bottle) async {
+        guard !isStaticV3Busy else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Select Game Folder to Restore Original Binaries"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        let steamCommon = bottle.path.appendingPathComponent("drive_c/Program Files (x86)/Steam/steamapps/common")
+        if FileManager.default.fileExists(atPath: steamCommon.path) {
+            panel.directoryURL = steamCommon
+        } else {
+            panel.directoryURL = bottle.path.appendingPathComponent("drive_c")
+        }
+        guard panel.runModal() == .OK, let dirURL = panel.url else { return }
+
+        isStaticV3Busy = true
+        staticV3StatusMessage = "Restoring original files in \(dirURL.lastPathComponent)…"
+        defer { isStaticV3Busy = false }
+        let res = await StaticV3Service.shared.restoreStaticV3(in: dirURL)
+        staticV3StatusMessage = res.summary
+        if !res.succeeded {
+            lastError = "\(res.summary)\n\(res.rawOutput)"
+        }
     }
 
     public func exportCommunityAOTProfile(for entry: LiveAOTCacheEntry) {

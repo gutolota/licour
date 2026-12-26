@@ -228,6 +228,35 @@ struct EnginesView: View {
 
                 Divider()
 
+                HStack {
+                    LabeledContent(
+                        "ARM64EC Toolchain (Static v3)",
+                        value: appState.staticV3ToolchainPath != nil
+                            ? String(localized: "Installed (llvm-mingw)")
+                            : String(localized: "Not installed (optional)")
+                    )
+                    Spacer()
+                    if let tcPath = appState.staticV3ToolchainPath {
+                        Button("Show in Finder") {
+                            appState.revealInFinder(URL(fileURLWithPath: tcPath).deletingLastPathComponent())
+                        }
+                        .buttonStyle(.bordered)
+                    } else {
+                        Button(appState.isStaticV3Busy ? "Installing…" : "Install ARM64EC Toolchain") {
+                            Task { await appState.installStaticV3Toolchain() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(appState.isBusy || appState.isStaticV3Busy)
+                    }
+                }
+                if let msg = appState.staticV3StatusMessage {
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Divider()
+
                 Text("Detected Local Engines (\(appState.detectedEngines.count))")
                     .font(.subheadline.bold())
                 if appState.detectedEngines.isEmpty {

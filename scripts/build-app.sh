@@ -96,6 +96,11 @@ if [ -f "$AOT_SRC_DIR/tools/licour_aotd.py" ]; then
     fi
     cp "$AOT_SRC_DIR/tools/$f" "$AOT_DST/tools/"
   done
+  for opt_f in "$AOT_SRC_DIR"/tools/aot_*.py; do
+    if [ -f "$opt_f" ]; then
+      cp "$opt_f" "$AOT_DST/tools/"
+    fi
+  done
   cp "$AOT_SRC_DIR/runtime/licour_aot_runtime.c" "$AOT_SRC_DIR/runtime/licour_live_abi.h" "$AOT_DST/runtime/"
   cp "$AOT_SRC_DIR/bench/licour_inject.c" "$AOT_DST/bench/"
   if [ -f "$AOT_SRC_DIR/build/licour_aot_runtime.dll" ] && [ -f "$AOT_SRC_DIR/build/licour_inject.exe" ]; then
@@ -107,6 +112,28 @@ if [ -f "$AOT_SRC_DIR/tools/licour_aotd.py" ]; then
     (cd /tmp && PYTHONPATH="" "$AOT_VERIFY_PY" -B "$AOT_DST/tools/licour_aotd.py" --help >/dev/null)
   fi
   echo "    Live AOT incluído e verificado: $AOT_SRC_DIR"
+fi
+
+# Bundle Static Recompiler v3 (whole-binary ARM64EC PE recompiler)
+STATIC_V3_SRC_DIR="${LICOUR_STATIC_V3_DIR:-$ROOT_DIR/../licour-static-v3}"
+if [ -f "$STATIC_V3_SRC_DIR/tools/licour_v3.py" ]; then
+  V3_DST="$APP_RESOURCES/StaticV3"
+  mkdir -p "$V3_DST/tools" "$V3_DST/runtime"
+  cp "$STATIC_V3_SRC_DIR/lift.py" "$STATIC_V3_SRC_DIR/pe.py" "$V3_DST/"
+  touch "$V3_DST/tools/__init__.py"
+  for f in static_opt.py toolchain.py recompile_exe.py recompile_arm64ec_dll.py recompile_arm64ec_exe.py recompile_arm64ec_exe_multitu.py licour_v3.py; do
+    if [ ! -f "$STATIC_V3_SRC_DIR/tools/$f" ]; then
+      echo "ERRO: arquivo StaticV3 obrigatório ausente: $STATIC_V3_SRC_DIR/tools/$f" >&2
+      exit 1
+    fi
+    cp "$STATIC_V3_SRC_DIR/tools/$f" "$V3_DST/tools/"
+  done
+  cp "$STATIC_V3_SRC_DIR/runtime/arm64ec_dll_rt.c" "$STATIC_V3_SRC_DIR/runtime/arm64ec_whole_rt.c" "$STATIC_V3_SRC_DIR/runtime/licour_exit_x64.S" "$V3_DST/runtime/"
+  V3_VERIFY_PY="${LICOUR_AOT_PYTHON:-$HOME/dev/licour-recompiler/.venv/bin/python}"
+  if [ -x "$V3_VERIFY_PY" ]; then
+    (cd /tmp && PYTHONPATH="" "$V3_VERIFY_PY" -B "$V3_DST/tools/licour_v3.py" toolchain-status >/dev/null)
+  fi
+  echo "    Static Recompiler v3 incluído e verificado: $STATIC_V3_SRC_DIR"
 fi
 
 # Bundled Wine runtime (x86_64 host libraries for the Rosetta engines) plus its LGPL corresponding
